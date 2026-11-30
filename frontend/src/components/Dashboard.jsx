@@ -196,6 +196,13 @@ export default function Dashboard({ onItemClick, onNavigateTab }) {
   const [singleSourceAudit, setSingleSourceAudit] = useState([]);
   const [showAuditInbox, setShowAuditInbox] = useState(false);
   const [dismissingAuditId, setDismissingAuditId] = useState(null);
+  const [selectedAuditIds, setSelectedAuditIds] = useState([]);
+  const [auditLoadingIds, setAuditLoadingIds] = useState([]);
+  const [auditLinkingIds, setAuditLinkingIds] = useState([]);
+  const [auditResults, setAuditResults] = useState({}); // { [groupId]: { alternatives, selectedUrls, error } }
+  const [batchSearchingAudit, setBatchSearchingAudit] = useState(false);
+  const [batchLinking, setBatchLinking] = useState(false);
+  const [batchProgress, setBatchProgress] = useState({ current: 0, total: 0, itemName: '' });
   const [affiliateSettings, setAffiliateSettings] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('stocksense_affiliate_settings') || '{}');
@@ -447,6 +454,142 @@ export default function Dashboard({ onItemClick, onNavigateTab }) {
     }
   };
 
+  const handleToggleSelectAllAudit = () => {
+    if (selectedAuditIds.length === singleSourceAudit.length) {
+      setSelectedAuditIds([]);
+    } else {
+      setSelectedAuditIds(singleSourceAudit.map(a => a.id));
+    }
+  };
+
+  const handleAuditFindSingle = async (item) => {
+    if (auditLoadingIds.includes(item.id)) return;
+    setAuditLoadingIds(prev => [...prev, item.id]);
+    try {
+      const res = await axios.post(`/api/items/${item.id}/rematch`);
+      const alts = res.data?.alternatives || [];
+      setAuditResults(prev => ({
+        ...prev,
+        [item.id]: {
+          alternatives: alts,
+          selectedUrls: alts.map(a => a.url),
+          error: alts.length === 0 ? 'No competitor listings found across other stores' : null
+        }
+      }));
+    } catch (err) {
+      setAuditResults(prev => ({
+        ...prev,
+        [item.id]: {
+          alternatives: [],
+          selectedUrls: [],
+          error: err.response?.data?.error || err.message
+        }
+      }));
+    } finally {
+      setAuditLoadingIds(prev => prev.filter(id => id !== item.id));
+    }
+  };
+
+  const handleBatchFindCompetitors = async () => {
+    if (selectedAuditIds.length === 0 || batchSearchingAudit) return;
+    setBatchSearchingAudit(true);
+    const targetIds = [...selectedAuditIds];
+    
+    for (let i = 0; i < targetIds.length; i++) {
+      const gId = targetIds[i];
+      const targetItem = singleSourceAudit.find(a => a.id === gId);
+      setBatchProgress({ current: i + 1, total: targetIds.length, itemName: targetItem?.name || '' });
+      setAuditLoadingIds(prev => [...prev, gId]);
+      
+      try {
+        const res = await axios.post(`/api/items/${gId}/rematch`);
+        const alts = res.data?.alternatives || [];
+        setAuditResults(prev => ({
+          ...prev,
+          [gId]: {
+            alternatives: alts,
+            selectedUrls: alts.map(a => a.url),
+            error: alts.length === 0 ? 'No competitor listings found across other stores' : null
+          }
+        }));
+      } catch (err) {
+        setAuditResults(prev => ({
+          ...prev,
+          [gId]: {
+            alternatives: [],
+            selectedUrls: [],
+            error: err.response?.data?.error || err.message
+          }
+        }));
+      } finally {
+        setAuditLoadingIds(prev => prev.filter(id => id !== gId));
+      }
+    }
+    setBatchSearchingAudit(false);
+  };
+
+  const handleToggleAltUrl = (groupId, url) => {
+    setAuditResults(prev => {
+      const current = prev[groupId];
+      if (!current) return prev;
+      const urls = current.selectedUrls || [];
+      const updated = urls.includes(url) ? urls.filter(u => u !== url) : [...urls, url];
+      return {
+        ...prev,
+        [groupId]: { ...current, selectedUrls: updated }
+      };
+    });
+  };
+
+  const handleLinkCompetitors = async (groupId) => {
+    const result = auditResults[groupId];
+    if (!result || !result.alternatives || result.alternatives.length === 0) return;
+    const selectedUrls = result.selectedUrls || [];
+    const toAdd = result.alternatives.filter(a => selectedUrls.includes(a.url)).map(a => ({
+      url: a.url,
+      name: a.name || '',
+      price: a.price,
+      rawPrice: a.rawPrice,
+      shippingPrice: a.shippingPrice,
+      isPrime: a.isPrime
+    }));
+    if (toAdd.length === 0) return;
+
+    setAuditLinkingIds(prev => [...prev, groupId]);
+    try {
+      await axios.post(`/api/items/${groupId}/sources`, { sources: toAdd });
+      setSingleSourceAudit(prev => prev.filter(a => a.id !== groupId));
+      setSelectedAuditIds(prev => prev.filter(id => id !== groupId));
+      setAuditResults(prev => {
+        const next = { ...prev };
+        delete next[groupId];
+        return next;
+      });
+      fetchItems();
+    } catch (err) {
+      alert('Failed to link competitor stores: ' + (err.response?.data?.error || err.message));
+    } finally {
+      setAuditLinkingIds(prev => prev.filter(id => id !== groupId));
+    }
+  };
+
+  const handleLinkAllDiscovered = async () => {
+    const groupIdsWithMatches = Object.keys(auditResults).filter(gId => {
+      const r = auditResults[gId];
+      return r && r.alternatives && r.alternatives.length > 0 && (r.selectedUrls || []).length > 0;
+    });
+    if (groupIdsWithMatches.length === 0) return;
+
+    setBatchLinking(true);
+    try {
+      for (const gId of groupIdsWithMatches) {
+        await handleLinkCompetitors(Number(gId));
+      }
+    } finally {
+      setBatchLinking(false);
+    }
+  };
+
   const handleBarcodeDetected = (product) => {
     if (product && product.name) {
       setNewUrl(product.name);
@@ -667,8 +810,8 @@ export default function Dashboard({ onItemClick, onNavigateTab }) {
       <div className="glass-panel" style={{ marginBottom: 32 }}>
         <form onSubmit={handleMatch} style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center' }}>
           <input 
-            type="url" 
-            placeholder="Paste link from Amazon, Bunnings, JB Hi-Fi, The Good Guys, Officeworks, Pet Circle, Coles, Woolies, ALDI..." 
+            type="text" 
+            placeholder="Paste product link or search product name (Amazon, Coles, Woolies, ALDI, Chemist Warehouse, Bunnings, JB Hi-Fi)..." 
             value={newUrl}
             onChange={(e) => setNewUrl(e.target.value)}
             style={{ flex: 1, minWidth: '300px' }}
@@ -732,77 +875,249 @@ export default function Dashboard({ onItemClick, onNavigateTab }) {
                 <Store size={18} color="#38bdf8" />
                 Competitor Opportunities ({singleSourceAudit.length} item{singleSourceAudit.length > 1 ? 's' : ''} tracked at only 1 store)
               </div>
-              <button
-                type="button"
-                className="tab-btn"
-                onClick={() => setShowAuditInbox(!showAuditInbox)}
-                style={{ fontSize: '0.78rem', padding: '4px 10px', border: '1px solid var(--border)' }}
-              >
-                {showAuditInbox ? 'Hide Opportunities' : 'Review Items'}
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  type="button"
+                  className="tab-btn"
+                  onClick={() => setShowAuditInbox(!showAuditInbox)}
+                  style={{ fontSize: '0.78rem', padding: '4px 10px', border: '1px solid var(--border)' }}
+                >
+                  {showAuditInbox ? 'Hide Opportunities' : 'Review Items'}
+                </button>
+              </div>
             </div>
 
             {showAuditInbox && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
-                {singleSourceAudit.map(item => (
-                  <div
-                    key={item.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '8px 12px',
-                      borderRadius: 8,
-                      background: 'rgba(0,0,0,0.3)',
-                      border: '1px solid rgba(255,255,255,0.06)',
-                      gap: 12
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
-                      {item.imageUrl && (
-                        <img src={item.imageUrl} alt="" style={{ width: 34, height: 34, objectFit: 'contain', background: '#fff', borderRadius: 6, padding: 2, flexShrink: 0 }} />
-                      )}
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: '0.88rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {item.name}
-                        </div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                          Only at <span style={{ color: 'var(--accent)', fontWeight: 600 }}>{item.currentStore}</span> ({item.currentPrice ? `$${item.currentPrice.toFixed(2)}` : '--'})
-                        </div>
-                      </div>
-                    </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 4 }}>
+                {/* Batch Actions Toolbar */}
+                <div style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 10,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: 'rgba(0,0,0,0.25)',
+                  border: '1px solid rgba(255,255,255,0.06)'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', cursor: 'pointer', margin: 0, color: 'var(--text-muted)' }}>
+                      <input 
+                        type="checkbox"
+                        checked={singleSourceAudit.length > 0 && selectedAuditIds.length === singleSourceAudit.length}
+                        onChange={handleToggleSelectAllAudit}
+                        style={{ width: 16, height: 16, cursor: 'pointer', margin: 0 }}
+                      />
+                      <span>{selectedAuditIds.length === singleSourceAudit.length ? 'Deselect All' : 'Select All'} ({singleSourceAudit.length})</span>
+                    </label>
+                    {selectedAuditIds.length > 0 && (
+                      <span style={{ fontSize: '0.76rem', color: '#38bdf8', fontWeight: 600 }}>
+                        {selectedAuditIds.length} queued
+                      </span>
+                    )}
+                  </div>
 
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    {Object.values(auditResults).reduce((sum, r) => sum + ((r && r.alternatives && (r.selectedUrls || []).length) || 0), 0) > 0 && (
                       <button
                         type="button"
                         className="btn-primary"
-                        onClick={() => {
-                          setNewUrl(item.name);
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                          setTimeout(() => {
-                            const btn = document.getElementById('btn-add-item-submit');
-                            if (btn) btn.click();
-                          }, 100);
-                        }}
-                        style={{ padding: '5px 10px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: 4 }}
-                        title="Search Coles, Woolies, ALDI, Amazon for competitors"
+                        onClick={handleLinkAllDiscovered}
+                        disabled={batchLinking}
+                        style={{ background: 'linear-gradient(135deg, #10b981, #059669)', border: 'none', padding: '5px 12px', fontSize: '0.76rem', display: 'flex', alignItems: 'center', gap: 5 }}
+                        title="Link all discovered competitor stores across your tracked items"
                       >
-                        <Search size={13} /> Find Competitor
+                        <CheckCircle2 size={13} />
+                        {batchLinking ? 'Linking...' : `Link All Discovered (${Object.values(auditResults).reduce((sum, r) => sum + ((r && r.alternatives && (r.selectedUrls || []).length) || 0), 0)})`}
                       </button>
-
-                      <button
-                        type="button"
-                        className="tab-btn"
-                        disabled={dismissingAuditId === item.id}
-                        onClick={(e) => handleDismissAudit(item.id, e)}
-                        style={{ padding: '5px 10px', fontSize: '0.75rem', border: '1px solid var(--border)', color: 'var(--text-muted)' }}
-                        title="Mark as store-brand only so it won't repeatedly nag"
-                      >
-                        Dismiss (Store Brand Only)
-                      </button>
-                    </div>
+                    )}
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={selectedAuditIds.length === 0 || batchSearchingAudit}
+                      onClick={handleBatchFindCompetitors}
+                      style={{ padding: '5px 12px', fontSize: '0.76rem', display: 'flex', alignItems: 'center', gap: 5 }}
+                      title="Search competitor stores (Coles, Woolworths, ALDI, Amazon) for all selected items"
+                    >
+                      {batchSearchingAudit ? <RefreshCw size={13} className="spinning" /> : <Search size={13} />}
+                      {batchSearchingAudit
+                        ? `Searching (${batchProgress.current}/${batchProgress.total})...`
+                        : `Find for Selected (${selectedAuditIds.length})`}
+                    </button>
                   </div>
-                ))}
+                </div>
+
+                {batchSearchingAudit && (
+                  <div style={{ fontSize: '0.8rem', color: 'var(--accent)', fontStyle: 'italic', padding: '2px 4px' }}>
+                    🔍 Searching competitor retailers for {batchProgress.itemName || 'item'} ({batchProgress.current} of {batchProgress.total})...
+                  </div>
+                )}
+
+                {/* Single-Source Item Rows */}
+                {singleSourceAudit.map(item => {
+                  const isQueued = selectedAuditIds.includes(item.id);
+                  const isSearching = auditLoadingIds.includes(item.id);
+                  const isLinking = auditLinkingIds.includes(item.id);
+                  const itemResult = auditResults[item.id];
+                  const alts = itemResult?.alternatives || [];
+                  const selUrls = itemResult?.selectedUrls || [];
+
+                  return (
+                    <div
+                      key={item.id}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        padding: '10px 12px',
+                        borderRadius: 8,
+                        background: isQueued ? 'rgba(56, 189, 248, 0.06)' : 'rgba(0,0,0,0.3)',
+                        border: isQueued ? '1px solid rgba(56, 189, 248, 0.3)' : '1px solid rgba(255,255,255,0.06)',
+                        gap: 8
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
+                          <input 
+                            type="checkbox"
+                            checked={isQueued}
+                            onChange={(e) => {
+                              if (e.target.checked) setSelectedAuditIds(prev => [...prev, item.id]);
+                              else setSelectedAuditIds(prev => prev.filter(id => id !== item.id));
+                            }}
+                            style={{ width: 16, height: 16, cursor: 'pointer', margin: 0, flexShrink: 0 }}
+                            title="Queue this item to find competitors"
+                          />
+                          {item.imageUrl && (
+                            <img src={item.imageUrl} alt="" style={{ width: 34, height: 34, objectFit: 'contain', background: '#fff', borderRadius: 6, padding: 2, flexShrink: 0 }} />
+                          )}
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 600, fontSize: '0.88rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {item.name}
+                            </div>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                              Only at <span style={{ color: 'var(--accent)', fontWeight: 600 }}>{item.currentStore}</span> ({item.currentPrice ? `$${item.currentPrice.toFixed(2)}` : '--'})
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            className="btn-primary"
+                            disabled={isSearching}
+                            onClick={() => handleAuditFindSingle(item)}
+                            style={{ padding: '5px 10px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: 4 }}
+                            title="Search Coles, Woolies, ALDI, Amazon for competitors"
+                          >
+                            {isSearching ? <RefreshCw size={13} className="spinning" /> : <Search size={13} />}
+                            {isSearching ? 'Searching...' : 'Find Competitor'}
+                          </button>
+
+                          <button
+                            type="button"
+                            className="tab-btn"
+                            disabled={dismissingAuditId === item.id}
+                            onClick={(e) => handleDismissAudit(item.id, e)}
+                            style={{ padding: '5px 10px', fontSize: '0.75rem', border: '1px solid var(--border)', color: 'var(--text-muted)' }}
+                            title="Mark as store-brand only so it won't repeatedly nag"
+                          >
+                            Dismiss (Store Brand Only)
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Discovered Competitors Expansion */}
+                      {itemResult && (
+                        <div style={{
+                          marginTop: 4,
+                          padding: '10px 12px',
+                          borderRadius: 8,
+                          background: 'rgba(15, 23, 42, 0.7)',
+                          border: '1px solid rgba(56, 189, 248, 0.25)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8
+                        }}>
+                          {itemResult.error ? (
+                            <div style={{ fontSize: '0.8rem', color: '#f87171' }}>
+                              ⚠️ {itemResult.error}
+                            </div>
+                          ) : alts.length === 0 ? (
+                            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                              No alternative listings found across competitor stores.
+                            </div>
+                          ) : (
+                            <>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                                <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#38bdf8' }}>
+                                  Discovered {alts.length} competitor store listing{alts.length > 1 ? 's' : ''}:
+                                </span>
+                                <button
+                                  type="button"
+                                  className="btn-primary"
+                                  disabled={isLinking || selUrls.length === 0}
+                                  onClick={() => handleLinkCompetitors(item.id)}
+                                  style={{ padding: '4px 10px', fontSize: '0.74rem', display: 'flex', alignItems: 'center', gap: 4, background: 'linear-gradient(135deg, #10b981, #059669)' }}
+                                >
+                                  {isLinking ? <RefreshCw size={12} className="spinning" /> : <Plus size={12} />}
+                                  {isLinking ? 'Linking...' : `Link Selected (${selUrls.length})`}
+                                </button>
+                              </div>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                {alts.map((alt, aIdx) => {
+                                  const isChecked = selUrls.includes(alt.url);
+                                  const storeName = alt.store || (alt.url.includes('woolworths') ? 'Woolworths' : alt.url.includes('coles') ? 'Coles' : alt.url.includes('aldi') ? 'ALDI' : alt.url.includes('amazon') ? 'Amazon' : 'Store');
+                                  return (
+                                    <label
+                                      key={alt.url || aIdx}
+                                      style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 10,
+                                        padding: '6px 10px',
+                                        borderRadius: 6,
+                                        background: isChecked ? 'rgba(56, 189, 248, 0.12)' : 'rgba(255,255,255,0.03)',
+                                        border: isChecked ? '1px solid rgba(56, 189, 248, 0.35)' : '1px solid rgba(255,255,255,0.06)',
+                                        cursor: 'pointer',
+                                        fontSize: '0.8rem',
+                                        margin: 0
+                                      }}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={isChecked}
+                                        onChange={() => handleToggleAltUrl(item.id, alt.url)}
+                                        style={{ width: 15, height: 15, cursor: 'pointer', margin: 0, flexShrink: 0 }}
+                                      />
+                                      <span style={{
+                                        padding: '1px 6px',
+                                        borderRadius: 4,
+                                        fontSize: '0.72rem',
+                                        fontWeight: 700,
+                                        background: storeName === 'Coles' ? '#dc2626' : storeName === 'Woolworths' ? '#16a34a' : storeName === 'ALDI' ? '#1e3a8a' : storeName === 'Amazon' ? '#ea580c' : '#4b5563',
+                                        color: '#ffffff',
+                                        flexShrink: 0
+                                      }}>
+                                        {storeName}
+                                      </span>
+                                      <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                        {alt.name}
+                                      </span>
+                                      <span style={{ fontWeight: 700, color: 'var(--success)', flexShrink: 0 }}>
+                                        ${alt.price != null ? Number(alt.price).toFixed(2) : '--'}
+                                      </span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

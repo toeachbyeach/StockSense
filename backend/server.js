@@ -1720,11 +1720,48 @@ async function findProductMatches(url) {
 
 app.post('/api/match', authenticateToken, async (req, res) => {
   const { url } = req.body;
-  if (!url) return res.status(400).json({ error: 'URL is required' });
+  if (!url || !url.trim()) return res.status(400).json({ error: 'URL or product name is required' });
   
-  log(`Finding matches for: ${url}`);
+  const trimmed = url.trim();
+  if (!trimmed.startsWith('http')) {
+    log(`[Match] Input is a product name/query: "${trimmed}". Searching across stores...`);
+    try {
+      const cleanTerm = trimmed
+        .replace(/\b(coles|woolworths|woolies|aldi|jindurra|power force)\b/gi, '')
+        .replace(/\b\d+(\.\d+)?\s*(g|kg|ml|l|pack|pk)\b/gi, '')
+        .trim() || trimmed;
+
+      const [cRes, wRes, aRes, amRes] = await Promise.allSettled([
+        searchSupermarket(cleanTerm, 'coles'),
+        searchSupermarket(cleanTerm, 'woolworths'),
+        searchSupermarket(cleanTerm, 'aldi'),
+        searchAmazon(cleanTerm)
+      ]);
+
+      const candidates = [];
+      if (cRes.status === 'fulfilled' && Array.isArray(cRes.value)) candidates.push(...cRes.value);
+      if (wRes.status === 'fulfilled' && Array.isArray(wRes.value)) candidates.push(...wRes.value);
+      if (aRes.status === 'fulfilled' && Array.isArray(aRes.value)) candidates.push(...aRes.value);
+      if (amRes.status === 'fulfilled' && Array.isArray(amRes.value)) candidates.push(...amRes.value);
+
+      if (candidates.length === 0) {
+        return res.status(404).json({ error: `No products found across stores for "${cleanTerm}"` });
+      }
+
+      const primary = candidates[0];
+      return res.json({
+        original: primary,
+        alternatives: candidates.slice(1)
+      });
+    } catch (err) {
+      log(`[Match] Product name search error: ${err.message}`, 'ERROR');
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  log(`Finding matches for: ${trimmed}`);
   try {
-    const results = await findProductMatches(url);
+    const results = await findProductMatches(trimmed);
     res.json(results);
   } catch (err) {
     global.taskStatus = '';
@@ -2442,11 +2479,53 @@ app.post('/api/items/:id/rematch', authenticateToken, async (req, res) => {
     }
 
     // Pick best URL to search with: preferred source from request, or first source with a valid URL
-    const primarySource = sources.find(s => s.url && (s.url.includes('amazon') || s.url.includes('petcircle') || s.url.includes('chemistwarehouse') || s.url.includes('coles') || s.url.includes('woolworths'))) || sources[0];
-    const matchUrl = req.body?.url || primarySource.url;
+    const primarySource = sources.find(s => s.url && (s.url.includes('amazon') || s.url.includes('petcircle') || s.url.includes('chemistwarehouse') || s.url.includes('coles') || s.url.includes('woolworths') || s.url.includes('aldi'))) || sources[0];
+    const matchUrl = req.body?.url || primarySource?.url;
 
     log(`[Rematch] Scanning competitor stores for group ${groupId} ("${group.name}") using URL: ${matchUrl}`);
-    const results = await findProductMatches(matchUrl);
+    let results = null;
+    try {
+      if (matchUrl) {
+        results = await findProductMatches(matchUrl);
+      }
+    } catch (matchErr) {
+      log(`[Rematch] findProductMatches failed for ${matchUrl}: ${matchErr.message}. Falling back to name-based competitor search for "${group.name}"...`, 'WARN');
+    }
+
+    // If scraping the URL failed or yielded no results, fall back to searching competitor stores directly with the product name!
+    if (!results || !results.alternatives || results.alternatives.length === 0) {
+      try {
+        const cleanTerm = group.name
+          .replace(/\b(coles|woolworths|woolies|aldi|jindurra|power force)\b/gi, '')
+          .replace(/\b\d+(\.\d+)?\s*(g|kg|ml|l|pack|pk)\b/gi, '')
+          .trim() || group.name;
+
+        log(`[Rematch] Searching competitor stores with clean query: "${cleanTerm}"`);
+        const [cRes, wRes, aRes, amRes] = await Promise.allSettled([
+          searchSupermarket(cleanTerm, 'coles'),
+          searchSupermarket(cleanTerm, 'woolworths'),
+          searchSupermarket(cleanTerm, 'aldi'),
+          searchAmazon(cleanTerm)
+        ]);
+
+        const alts = [];
+        if (cRes.status === 'fulfilled' && Array.isArray(cRes.value)) alts.push(...cRes.value);
+        if (wRes.status === 'fulfilled' && Array.isArray(wRes.value)) alts.push(...wRes.value);
+        if (aRes.status === 'fulfilled' && Array.isArray(aRes.value)) alts.push(...aRes.value);
+        if (amRes.status === 'fulfilled' && Array.isArray(amRes.value)) alts.push(...amRes.value);
+
+        results = {
+          original: results?.original || { name: group.name, url: matchUrl || '' },
+          alternatives: alts
+        };
+      } catch (fbErr) {
+        log(`[Rematch] Name-based competitor search fallback error: ${fbErr.message}`, 'WARN');
+      }
+    }
+
+    if (!results) {
+      results = { original: { name: group.name, url: matchUrl || '' }, alternatives: [] };
+    }
 
     // Filter out alternatives whose URLs are already tracked in this group
     const existingUrls = new Set(sources.map(s => (s.url || '').toLowerCase().trim()));
