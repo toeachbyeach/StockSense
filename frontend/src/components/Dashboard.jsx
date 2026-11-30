@@ -1663,48 +1663,50 @@ export default function Dashboard({ onItemClick, onNavigateTab }) {
               onItemClick(item.id);
             }}
           >
-            <input 
-              type="checkbox" 
-              checked={selectedForDelete.includes(item.id)}
-              onChange={(e) => {
-                if (e.target.checked) setSelectedForDelete(prev => [...prev, item.id]);
-                else setSelectedForDelete(prev => prev.filter(id => id !== item.id));
-              }}
-              onClick={(e) => e.stopPropagation()}
-              style={{ position: 'absolute', top: 12, left: 12, width: 18, height: 18, zIndex: 10, cursor: 'pointer' }}
-            />
-            <button 
-              type="button"
-              onClick={(e) => handleToggleRoutine(item.id, Boolean(item.isRoutine || item.routineFrequency), item.routineFrequency, item.routineQuantity, e)} 
-              style={{
-                position: 'absolute',
-                top: 10,
-                right: 38,
-                background: (item.isRoutine || item.routineFrequency) ? 'rgba(16, 185, 129, 0.25)' : 'rgba(255, 255, 255, 0.08)',
-                border: (item.isRoutine || item.routineFrequency) ? '1px solid rgba(16, 185, 129, 0.5)' : '1px solid rgba(255, 255, 255, 0.15)',
-                color: (item.isRoutine || item.routineFrequency) ? '#6ee7b7' : 'var(--text-muted)',
-                borderRadius: 6,
-                padding: '3px 8px',
-                fontSize: '0.72rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 4,
-                zIndex: 10
-              }}
-              title={(item.isRoutine || item.routineFrequency) ? "In Routine Staples (Click to remove)" : "Mark as Routinely Bought (Feeds Shopping List)"}
-            >
-              <Repeat size={12} />
-              {(item.isRoutine || item.routineFrequency) ? 'Routine' : '+ Routine'}
-            </button>
-            <button 
-              onClick={(e) => { e.stopPropagation(); deleteItem(item.id); }} 
-              style={{ position: 'absolute', top: 12, right: 12, background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', opacity: 0.7 }}
-              title="Delete Item"
-            >
-              <Trash2 size={18} />
-            </button>
+            {/* Top Action Bar (Above the picture) */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', minHeight: 28, zIndex: 10 }}>
+              <input 
+                type="checkbox" 
+                checked={selectedForDelete.includes(item.id)}
+                onChange={(e) => {
+                  if (e.target.checked) setSelectedForDelete(prev => [...prev, item.id]);
+                  else setSelectedForDelete(prev => prev.filter(id => id !== item.id));
+                }}
+                onClick={(e) => e.stopPropagation()}
+                style={{ width: 18, height: 18, cursor: 'pointer', margin: 0 }}
+                title="Select for batch delete"
+              />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button 
+                  type="button"
+                  onClick={(e) => handleToggleRoutine(item.id, Boolean(item.isRoutine || item.routineFrequency), item.routineFrequency, item.routineQuantity, e)} 
+                  style={{
+                    background: (item.isRoutine || item.routineFrequency) ? 'rgba(16, 185, 129, 0.22)' : 'rgba(255, 255, 255, 0.08)',
+                    border: (item.isRoutine || item.routineFrequency) ? '1px solid rgba(16, 185, 129, 0.5)' : '1px solid rgba(255, 255, 255, 0.18)',
+                    color: (item.isRoutine || item.routineFrequency) ? '#34d399' : 'var(--text-muted)',
+                    borderRadius: 6,
+                    padding: '3px 9px',
+                    fontSize: '0.74rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 5
+                  }}
+                  title={(item.isRoutine || item.routineFrequency) ? "In Routine Staples (Click to remove)" : "Mark as Routinely Bought (Feeds Shopping List)"}
+                >
+                  <Repeat size={12} />
+                  {(item.isRoutine || item.routineFrequency) ? 'Routine' : '+ Routine'}
+                </button>
+                <button 
+                  onClick={(e) => { e.stopPropagation(); deleteItem(item.id); }} 
+                  style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', opacity: 0.75, padding: 3, display: 'flex', alignItems: 'center' }}
+                  title="Delete Item"
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            </div>
             {item.imageUrl ? (
               <div className="item-image-wrap">
                 <img src={item.imageUrl} alt={item.name} className="item-image" />
