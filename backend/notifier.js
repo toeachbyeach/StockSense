@@ -42,6 +42,20 @@ function buildAlertEmailHtml(subject, message, purchaseUrl, productUrl, options 
     '"': '&quot;'
   })[char] || char).replace(/\n/g, '<br>');
 
+  const validImageUrl = (typeof options.imageUrl === 'string' && options.imageUrl.trim().startsWith('http'))
+    ? options.imageUrl.trim()
+    : null;
+
+  const imageHtml = validImageUrl
+    ? `
+      <div style="text-align:center;margin:16px 0 20px;">
+        <a href="${productUrl || purchaseUrl || '#'}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-block;">
+          <img src="${validImageUrl}" alt="Product image" style="max-width:220px;max-height:220px;width:auto;height:auto;object-fit:contain;border-radius:10px;border:1px solid #e5e7eb;padding:8px;background:#ffffff;box-shadow:0 1px 3px rgba(0,0,0,0.06);display:inline-block;" />
+        </a>
+      </div>
+    `
+    : '';
+
   let priceStatsBox = '';
   if (options.currentPrice != null) {
     const cur = `$${Number(options.currentPrice).toFixed(2)}`;
@@ -84,23 +98,14 @@ function buildAlertEmailHtml(subject, message, purchaseUrl, productUrl, options 
   }
   const button = buttons.length > 0 ? `<div style="margin: 24px 0 0;">${buttons.join(' ')}</div>` : '';
 
-  const productLinkNote = productUrl
-    ? `<p style="margin: 12px 0 0;color:#6b7280;font-size:12px;word-break:break-all;">Product page: <a href="${productUrl}">${productUrl}</a></p>`
-    : '';
-
-  const cartLinkNote = purchaseUrl
-    ? `<p style="margin: 8px 0 0;color:#6b7280;font-size:12px;word-break:break-all;">Amazon add-to-cart: <a href="${purchaseUrl}">${purchaseUrl}</a></p>`
-    : '';
-
   return `
     <div style="font-family:Arial,sans-serif;line-height:1.5;color:#111827;background:#f9fafb;padding:24px;">
       <div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;padding:24px;">
         <h2 style="margin:0 0 16px;font-size:20px;">${escapedSubject}</h2>
+        ${imageHtml}
         <p style="margin:0;font-size:15px;">${escapedMessage}</p>
         ${priceStatsBox}
         ${button}
-        ${productLinkNote}
-        ${cartLinkNote}
       </div>
     </div>
   `;
@@ -269,16 +274,26 @@ async function sendAlert(subject, message, options = {}) {
           }
         }
 
+        const validImageUrl = (typeof options.imageUrl === 'string' && options.imageUrl.trim().startsWith('http'))
+          ? options.imageUrl.trim()
+          : null;
+
+        const embed = {
+          title: subject,
+          url: affiliateProductUrl || purchaseUrl || undefined,
+          description: message,
+          color: (options.discountPct && options.discountPct >= 20) ? 0x10b981 : 0x3b82f6, // Green if sale, blue otherwise
+          fields: embedFields
+        };
+
+        if (validImageUrl) {
+          embed.thumbnail = { url: validImageUrl };
+        }
+
         await axios.post(settings.discordWebhook, {
           username: "StockSense",
           avatar_url: "https://cdn-icons-png.flaticon.com/512/3143/3143160.png",
-          embeds: [{
-            title: subject,
-            url: affiliateProductUrl || purchaseUrl || undefined,
-            description: message,
-            color: (options.discountPct && options.discountPct >= 20) ? 0x10b981 : 0x3b82f6, // Green if sale, blue otherwise
-            fields: embedFields
-          }]
+          embeds: [embed]
         });
         log(`Discord alert sent successfully: ${subject}`);
       } catch (err) {
@@ -335,6 +350,7 @@ async function sendAlert(subject, message, options = {}) {
           'Tags': 'moneybag,shopping_cart'
         };
         if (affiliateProductUrl || purchaseUrl) ntfyHeaders['Click'] = affiliateProductUrl || purchaseUrl;
+        if (validImageUrl) ntfyHeaders['Attach'] = validImageUrl;
 
         await axios.post(`${server}/${encodeURIComponent(settings.ntfyTopic)}`, text, {
           headers: ntfyHeaders

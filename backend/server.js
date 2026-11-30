@@ -1283,9 +1283,9 @@ app.post('/api/settings/test', authenticateToken, async (req, res) => {
   try {
     const item = await new Promise((resolve, reject) => {
       db.get(
-        `SELECT i.url, i.name, i.packQuantity, i.volumeQuantity, i.volumeUnit, i.manualUnitPricing
+        `SELECT i.url, i.name, i.packQuantity, i.volumeQuantity, i.volumeUnit, i.manualUnitPricing, i.imageUrl
          FROM items i
-         ORDER BY i.id ASC
+         ORDER BY (i.imageUrl IS NOT NULL AND i.imageUrl != '') DESC, i.id ASC
          LIMIT 1`,
         (err, row) => {
           if (err) reject(err);
@@ -1296,10 +1296,11 @@ app.post('/api/settings/test', authenticateToken, async (req, res) => {
 
     const itemLabel = item?.name || 'your first tracked item';
     const itemUrl = item?.url || null;
+    const itemImageUrl = item?.imageUrl || null;
     await sendAlert(
       "🧪 Test Alert from StockSense", 
       `Success! This is a test alert for ${itemLabel}. If this item is on Amazon, the email should include your add-to-cart link and associate tag.`,
-      { url: itemUrl }
+      { url: itemUrl, imageUrl: itemImageUrl }
     );
     res.json({ message: item ? `Test notification sent using ${itemLabel}` : 'Test notification sent (no tracked items were found to attach)' });
   } catch (err) {
@@ -2849,10 +2850,10 @@ app.put('/api/items/:id', authenticateToken, (req, res) => {
 
 async function updateGroupPrice(groupId) {
   return new Promise((resolve) => {
-    db.get('SELECT * FROM product_groups WHERE id = ?', [groupId], (err, group) => {
+    db.get('SELECT *, (SELECT i.imageUrl FROM items i WHERE i.group_id = product_groups.id AND i.imageUrl IS NOT NULL AND i.imageUrl != "" LIMIT 1) as fallbackImageUrl FROM product_groups WHERE id = ?', [groupId], (err, group) => {
       if (err || !group) return resolve();
       
-      db.all('SELECT id, url, currentPrice, packQuantity, volumeQuantity, volumeUnit, manualUnitPricing, usedPrice, usedCondition, usedSeller FROM items WHERE group_id = ? AND (currentPrice IS NOT NULL OR usedPrice IS NOT NULL)', [groupId], (err, items) => {
+      db.all('SELECT id, url, currentPrice, packQuantity, volumeQuantity, volumeUnit, manualUnitPricing, usedPrice, usedCondition, usedSeller, imageUrl FROM items WHERE group_id = ? AND (currentPrice IS NOT NULL OR usedPrice IS NOT NULL)', [groupId], (err, items) => {
         if (err || !items || items.length === 0) return resolve();
         
         const usedItems = items.filter(it => it.usedPrice != null);
@@ -2878,6 +2879,7 @@ async function updateGroupPrice(groupId) {
         const bestUnitPriceDisplay = minEntry?.unitInfo?.display || null;
         const productUrl = winningItem ? winningItem.url : null;
         const purchaseUrl = productUrl ? buildAmazonCartLink(productUrl) : null;
+        const productImageUrl = winningItem?.imageUrl || group.fallbackImageUrl || (items.find(it => it.imageUrl)?.imageUrl) || null;
         
         const lowest = group.lowestPrice ? Math.min(group.lowestPrice, bestPurchasePrice) : bestPurchasePrice;
         const highest = group.highestPrice ? Math.max(group.highestPrice, bestPurchasePrice) : bestPurchasePrice;
@@ -2970,6 +2972,7 @@ async function updateGroupPrice(groupId) {
                 sendAlert(alertSubject, alertMessage, {
                   productUrl,
                   purchaseUrl,
+                  imageUrl: productImageUrl,
                   currentPrice: bestPurchasePrice,
                   avgPrice30d: baselineAvg,
                   discountPct,
@@ -3044,7 +3047,7 @@ cron.schedule('0 12 * * *', async () => {
 });
 
 // Evaluate price alerts for single items that do not belong to a product group
-function checkUngroupedItemAlert(item, effectivePrice, lowest, highest) {
+function checkUngroupedItemAlert(item, effectivePrice, lowest, highest, options = {}) {
   if (!item || effectivePrice == null) return;
   const itemNotifyEnabled = (item.notify !== 0 && item.notify !== false && item.notify !== '0');
   if (!itemNotifyEnabled) return;
@@ -3085,7 +3088,8 @@ function checkUngroupedItemAlert(item, effectivePrice, lowest, highest) {
     log(`[Alert] Triggering ${alertType} alert for ungrouped item "${item.name}": ${alertMessage}`);
     sendAlert(alertSubject, alertMessage, {
       productUrl: item.url,
-      currentPrice: effectivePrice
+      currentPrice: effectivePrice,
+      imageUrl: options.imageUrl || item.imageUrl || null
     });
 
     let updatedType = alertType;
@@ -3323,7 +3327,7 @@ async function syncItem(item) {
             if (item.group_id) {
               updateGroupPrice(item.group_id);
             } else {
-              checkUngroupedItemAlert(item, effectivePrice, lowest, highest);
+              checkUngroupedItemAlert(item, effectivePrice, lowest, highest, { imageUrl: result.imageUrl || item.imageUrl });
             }
           }
         );
