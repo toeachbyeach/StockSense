@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { RefreshCw, Plus, TrendingDown, Trash2, Layers, Bookmark, CheckCircle2, Repeat, ShoppingBag, ScanBarcode, Store, Search, ExternalLink, X, AlertTriangle } from 'lucide-react';
+import { RefreshCw, Plus, PlusCircle, TrendingDown, Trash2, Layers, Bookmark, CheckCircle2, Repeat, ShoppingBag, ScanBarcode, Store, Search, ExternalLink, X, AlertTriangle } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { buildAffiliateUrl } from '../utils/affiliate';
 import BarcodeScannerModal from './BarcodeScannerModal';
@@ -190,6 +190,7 @@ export default function Dashboard({ onItemClick, onNavigateTab }) {
   const [sparklines, setSparklines] = useState({}); // groupId -> [{day, price}]
   const [pendingItems, setPendingItems] = useState([]);
   const [activePendingId, setActivePendingId] = useState(null);
+  const [addingPendingId, setAddingPendingId] = useState(null);
   const [activeTag, setActiveTag] = useState('All');
   const [giftCardDiscount, setGiftCardDiscount] = useState(0);
   const [isBarcodeOpen, setIsBarcodeOpen] = useState(false);
@@ -369,6 +370,84 @@ export default function Dashboard({ onItemClick, onNavigateTab }) {
     }
   };
 
+  const scrollToMatchPanel = () => {
+    setTimeout(() => {
+      const el = document.getElementById('match-results-panel');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 60);
+  };
+
+  const handleDirectAddPending = async (item) => {
+    setAddingPendingId(item.id);
+    setError(null);
+    try {
+      const itemData = {
+        url: item.url,
+        name: item.name,
+        price: item.price,
+        currentPrice: item.price,
+        rawPrice: item.rawPrice != null ? item.rawPrice : item.price,
+        shippingPrice: item.shippingPrice || 0,
+        isPrime: item.isPrime ? 1 : 0,
+        imageUrl: item.imageUrl,
+        inStock: 'In Stock'
+      };
+      await axios.post('/api/groups', {
+        name: item.name || 'New Product',
+        type: 'watching',
+        itemsData: [itemData],
+        pendingId: item.id
+      });
+      setPendingItems(prev => prev.filter(p => p.id !== item.id));
+      if (activePendingId === item.id) {
+        setActivePendingId(null);
+        setMatchResults(null);
+      }
+      await fetchItems();
+    } catch (e) {
+      setError(e.response?.data?.error || e.message);
+    } finally {
+      setAddingPendingId(null);
+    }
+  };
+
+  const handleDirectAddAllPending = async () => {
+    if (pendingItems.length === 0) return;
+    setAddingPendingId('all');
+    setError(null);
+    try {
+      for (const item of pendingItems) {
+        const itemData = {
+          url: item.url,
+          name: item.name,
+          price: item.price,
+          currentPrice: item.price,
+          rawPrice: item.rawPrice != null ? item.rawPrice : item.price,
+          shippingPrice: item.shippingPrice || 0,
+          isPrime: item.isPrime ? 1 : 0,
+          imageUrl: item.imageUrl,
+          inStock: 'In Stock'
+        };
+        await axios.post('/api/groups', {
+          name: item.name || 'New Product',
+          type: 'watching',
+          itemsData: [itemData],
+          pendingId: item.id
+        });
+      }
+      setPendingItems([]);
+      setActivePendingId(null);
+      setMatchResults(null);
+      await fetchItems();
+    } catch (e) {
+      setError(e.response?.data?.error || e.message);
+    } finally {
+      setAddingPendingId(null);
+    }
+  };
+
   const handleReviewPending = async (item) => {
     setActivePendingId(item.id);
     setError(null);
@@ -390,7 +469,7 @@ export default function Dashboard({ onItemClick, onNavigateTab }) {
         };
       });
       setItemQuantities(qtys);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      scrollToMatchPanel();
       return;
     }
 
@@ -411,7 +490,7 @@ export default function Dashboard({ onItemClick, onNavigateTab }) {
         };
       });
       setItemQuantities(qtys);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      scrollToMatchPanel();
     } catch (e) {
       setError(e.response?.data?.error || e.message);
     } finally {
@@ -622,6 +701,7 @@ export default function Dashboard({ onItemClick, onNavigateTab }) {
         };
       });
       setItemQuantities(qtys);
+      scrollToMatchPanel();
     } catch (e) {
       setError(e.response?.data?.error || e.message);
       console.error(e);
@@ -643,7 +723,13 @@ export default function Dashboard({ onItemClick, onNavigateTab }) {
       const itemsData = selectedUrls.map(url => {
         const match = allMatches.find(m => m.url === url) || { url };
         const qty = itemQuantities[url] || { packQuantity: 1, volumeQuantity: 1, volumeUnit: '', unitPricingEnabled: false };
-        return { ...match, ...qty };
+        const price = match.price != null ? match.price : match.currentPrice;
+        return {
+          ...match,
+          ...qty,
+          price,
+          currentPrice: price
+        };
       });
       
       await axios.post('/api/groups', {
@@ -1161,7 +1247,320 @@ export default function Dashboard({ onItemClick, onNavigateTab }) {
         })()}
       </div>
 
-      {pendingItems.length > 0 && !matchResults && (
+      {/* Competitor / Alternative Matches Panel */}
+      {matchResults && (
+        <div id="match-results-panel" className="glass-panel" style={{ marginBottom: 28, border: '2px solid var(--accent)' }}>
+          <h3 style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span>Confirm Item Group</span>
+            {activePendingId && (
+              <span style={{ fontSize: '0.8rem', fontWeight: 500, color: 'var(--accent)', background: 'rgba(59, 130, 246, 0.15)', padding: '2px 8px', borderRadius: 4 }}>
+                from Chrome Bookmark Queue
+              </span>
+            )}
+          </h3>
+          <p style={{ color: 'var(--text-muted)', marginBottom: 24 }}>
+            We found these possible alternative matches across different retailers. Select the ones you want to group together!
+          </p>
+          
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 24 }}>
+            {/* Helper to render quantity inputs */}
+            {(() => {
+              const renderQtyInputs = (url) => {
+                const qtys = itemQuantities[url] || { packQuantity: 1, volumeQuantity: 1, volumeUnit: '', unitPricingEnabled: false };
+                const updateQty = (key, val) => {
+                  const shouldEnable = ['packQuantity', 'volumeQuantity', 'volumeUnit'].includes(key) ? true : val;
+                  setItemQuantities(prev => ({
+                    ...prev,
+                    [url]: { ...prev[url], [key]: val, unitPricingEnabled: key === 'unitPricingEnabled' ? val : (shouldEnable || (prev[url]?.unitPricingEnabled ?? false)) }
+                  }));
+                };
+                const presets = ['pack', 'chew', 'tab', 'kg', 'g', 'ml', 'L'];
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10, background: 'rgba(0,0,0,0.2)', padding: '8px 12px', borderRadius: 8 }} onClick={(e) => e.stopPropagation()}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.85rem' }}>
+                        Pack Qty:
+                        <input type="number" min="1" step="1" value={qtys.packQuantity} onChange={e => updateQty('packQuantity', parseInt(e.target.value) || 1)} style={{ width: 55, padding: '3px 6px' }} />
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.85rem' }}>
+                        Size:
+                        <input type="number" min="0.1" step="0.1" value={qtys.volumeQuantity} onChange={e => updateQty('volumeQuantity', parseFloat(e.target.value) || 1)} style={{ width: 60, padding: '3px 6px' }} />
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.85rem' }}>
+                        Unit:
+                        <input type="text" placeholder="chew, kg..." value={qtys.volumeUnit} onChange={e => updateQty('volumeUnit', e.target.value)} style={{ width: 65, padding: '3px 6px' }} />
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.85rem' }}>
+                        <input type="checkbox" checked={qtys.unitPricingEnabled === true} onChange={e => updateQty('unitPricingEnabled', e.target.checked)} />
+                        Apply unit pricing
+                      </label>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Quick Unit:</span>
+                      {presets.map(p => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => { updateQty('volumeUnit', p); updateQty('unitPricingEnabled', true); }}
+                          style={{
+                            background: qtys.volumeUnit === p ? 'var(--accent)' : 'rgba(255,255,255,0.08)',
+                            color: qtys.volumeUnit === p ? '#fff' : 'var(--text-muted)',
+                            border: 'none',
+                            borderRadius: 4,
+                            padding: '1px 7px',
+                            fontSize: '0.75rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {p}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              };
+
+              return (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 20, padding: 16, background: 'rgba(255,255,255,0.05)', borderRadius: 12 }}>
+                    <input type="checkbox" checked={selectedUrls.includes(matchResults.original.url)} readOnly style={{ flexShrink: 0 }} />
+                    {matchResults.original.imageUrl && <img src={matchResults.original.imageUrl} style={{ width: '50%', height: 200, objectFit: 'contain', flexShrink: 0, background: 'white', borderRadius: 8, padding: 8 }} />}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: '1.2rem', lineHeight: 1.3, marginBottom: 8 }}>{matchResults.original.name}</div>
+                      <div style={{ fontSize: '1.1rem', color: 'var(--text-muted)' }}>{getWebsiteName(matchResults.original.url)} • ${matchResults.original.price || 'Price on selection'}</div>
+                      <a href={buildAffiliateUrl(matchResults.original.url, affiliateSettings)} target="_blank" rel="noreferrer" style={{ display: 'block', marginTop: 6, fontSize: '0.9rem', color: 'var(--accent)', textDecoration: 'none', wordBreak: 'break-all' }}>{matchResults.original.url}</a>
+                      {renderQtyInputs(matchResults.original.url)}
+                    </div>
+                  </div>
+
+                  {/* Variations Section */}
+                  {matchResults.original.variations && matchResults.original.variations.hasVariations && (
+                    <div style={{ padding: 14, background: 'rgba(255,255,255,0.03)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.08)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: '0.95rem', color: 'var(--accent)' }}>
+                          <Layers size={18} />
+                          <span>Product Variations ({matchResults.original.variations.dimensions.join(', ')})</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowVariations(!showVariations)}
+                          className="tab-btn"
+                          style={{ fontSize: '0.8rem', padding: '3px 8px' }}
+                        >
+                          {showVariations ? 'Hide Individual Options' : `Show Options (${matchResults.original.variations.allVariations.length})`}
+                        </button>
+                      </div>
+
+                      {/* Quick Select Buttons */}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                        {(matchResults.original.variations.dimensionOptions['Colour Name'] || matchResults.original.variations.dimensionOptions['Color Name']) && (
+                          <button
+                            type="button"
+                            className="tab-btn"
+                            style={{ fontSize: '0.82rem', padding: '4px 10px', borderColor: 'var(--accent)', color: 'var(--accent)' }}
+                            onClick={() => {
+                              const colorOpts = matchResults.original.variations.dimensionOptions['Colour Name'] || matchResults.original.variations.dimensionOptions['Color Name'] || [];
+                              const colorUrls = colorOpts.map(o => `https://www.amazon.com.au/dp/${o.asin}`);
+                              setSelectedUrls(prev => Array.from(new Set([...prev, ...colorUrls])));
+                            }}
+                          >
+                            + Select All Colours ({ (matchResults.original.variations.dimensionOptions['Colour Name'] || matchResults.original.variations.dimensionOptions['Color Name']).length })
+                          </button>
+                        )}
+                        {matchResults.original.variations.dimensionOptions['Size Name'] && (
+                          <button
+                            type="button"
+                            className="tab-btn"
+                            style={{ fontSize: '0.82rem', padding: '4px 10px' }}
+                            onClick={() => {
+                              const sizeOpts = matchResults.original.variations.dimensionOptions['Size Name'] || [];
+                              const sizeUrls = sizeOpts.map(o => `https://www.amazon.com.au/dp/${o.asin}`);
+                              setSelectedUrls(prev => Array.from(new Set([...prev, ...sizeUrls])));
+                            }}
+                          >
+                            + Select All Sizes ({ matchResults.original.variations.dimensionOptions['Size Name'].length })
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="tab-btn"
+                          style={{ fontSize: '0.82rem', padding: '4px 10px' }}
+                          onClick={() => {
+                            const allUrls = matchResults.original.variations.allVariations.map(v => v.url);
+                            setSelectedUrls(prev => Array.from(new Set([...prev, ...allUrls])));
+                          }}
+                        >
+                          + Select All ({ matchResults.original.variations.allVariations.length })
+                        </button>
+                        <button
+                          type="button"
+                          className="tab-btn"
+                          style={{ fontSize: '0.82rem', padding: '4px 10px', color: 'var(--text-muted)' }}
+                          onClick={() => {
+                            const varUrls = new Set(matchResults.original.variations.allVariations.map(v => v.url));
+                            setSelectedUrls(prev => prev.filter(u => !varUrls.has(u) || u === matchResults.original.url));
+                          }}
+                        >
+                          Deselect Variations
+                        </button>
+                      </div>
+
+                      {/* Swatches Grid */}
+                      {showVariations && (
+                        <div style={{ maxHeight: 220, overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 6, padding: 8, background: 'rgba(0,0,0,0.25)', borderRadius: 8, marginTop: 8 }}>
+                          {matchResults.original.variations.allVariations.map((v, vIdx) => {
+                            const isChecked = selectedUrls.includes(v.url);
+                            return (
+                              <label
+                                key={vIdx}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: 8,
+                                  padding: '6px 8px',
+                                  borderRadius: 6,
+                                  background: isChecked ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.02)',
+                                  border: isChecked ? '1px solid var(--accent)' : '1px solid rgba(255,255,255,0.04)',
+                                  cursor: 'pointer',
+                                  fontSize: '0.8rem',
+                                  margin: 0
+                                }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={(e) => {
+                                    if (e.target.checked) setSelectedUrls(prev => [...prev, v.url]);
+                                    else setSelectedUrls(prev => prev.filter(u => u !== v.url));
+                                  }}
+                                />
+                                {v.imageUrl && (
+                                  <img src={v.imageUrl} alt="" style={{ width: 24, height: 24, objectFit: 'contain', background: '#fff', borderRadius: 4, flexShrink: 0 }} />
+                                )}
+                                <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+                                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{v.dimension}</div>
+                                  <div style={{ fontWeight: 500 }}>{v.value}</div>
+                                </div>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {matchResults.alternatives.map((alt, idx) => (
+                    <label key={idx} style={{ display: 'flex', alignItems: 'center', gap: 20, padding: 16, background: 'rgba(255,255,255,0.02)', borderRadius: 12, cursor: 'pointer', margin: 0, border: '1px solid rgba(255,255,255,0.05)' }}>
+                      <input 
+                        type="checkbox" 
+                        checked={selectedUrls.includes(alt.url)} 
+                        onChange={(e) => {
+                          if (e.target.checked) setSelectedUrls(prev => [...prev, alt.url]);
+                          else setSelectedUrls(prev => prev.filter(u => u !== alt.url));
+                        }}
+                        style={{ flexShrink: 0 }}
+                      />
+                      {alt.imageUrl && <img src={alt.imageUrl} style={{ width: '50%', height: 200, objectFit: 'contain', flexShrink: 0, background: 'white', borderRadius: 8, padding: 8 }} />}
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: '1.2rem', lineHeight: 1.3, marginBottom: 8 }}>{alt.name}</div>
+                        <div style={{ fontSize: '1.1rem', color: 'var(--text-muted)' }}>{getWebsiteName(alt.url)} • ${alt.price}</div>
+                        <a href={buildAffiliateUrl(alt.url, affiliateSettings)} target="_blank" rel="noreferrer" style={{ display: 'block', marginTop: 6, fontSize: '0.9rem', color: 'var(--accent)', textDecoration: 'none', wordBreak: 'break-all' }} onClick={(e) => e.stopPropagation()}>{alt.url}</a>
+                        {renderQtyInputs(alt.url)}
+                      </div>
+                    </label>
+                  ))}
+
+                  {/* Render manually added URLs */}
+                  {selectedUrls
+                    .filter(u => u !== matchResults.original.url && !matchResults.alternatives.find(a => a.url === u))
+                    .map((u, idx) => (
+                    <label key={`manual-${idx}`} style={{ display: 'flex', alignItems: 'center', gap: 20, padding: 16, background: 'rgba(255,255,255,0.02)', borderRadius: 12, cursor: 'pointer', margin: 0, border: '1px solid rgba(255,255,255,0.05)' }}>
+                      <input 
+                        type="checkbox" 
+                        checked={true} 
+                        onChange={(e) => {
+                          if (!e.target.checked) setSelectedUrls(prev => prev.filter(prevU => prevU !== u));
+                        }}
+                        style={{ flexShrink: 0 }}
+                      />
+                      <div style={{ width: '50%', height: 200, background: 'rgba(255,255,255,0.05)', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <Plus size={48} opacity={0.5} />
+                      </div>
+                      <div style={{ flex: 1, overflow: 'hidden', minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: '1.2rem', lineHeight: 1.3, marginBottom: 8 }}>Manually Added Link</div>
+                        <div style={{ fontSize: '1.1rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u}</div>
+                        {renderQtyInputs(u)}
+                      </div>
+                    </label>
+                  ))}
+                </>
+              );
+            })()}
+
+            {/* Search Fallbacks */}
+            {matchResults.alternatives.length === 0 && (
+              <div style={{ padding: 12, background: 'rgba(255,255,255,0.05)', borderRadius: 8, marginTop: 12 }}>
+                <div style={{ color: 'var(--text-muted)', marginBottom: 8, fontSize: '0.9rem' }}>Didn't find anything automatically? Try searching directly:</div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <a href={buildAffiliateUrl(`https://www.coles.com.au/search?q=${encodeURIComponent(matchResults.original.name)}`, affiliateSettings)} target="_blank" rel="noreferrer" className="btn-primary" style={{ background: '#e01a22', textDecoration: 'none', padding: '6px 12px', fontSize: '0.9rem' }}>
+                    Search Coles
+                  </a>
+                  <a href={buildAffiliateUrl(`https://www.woolworths.com.au/shop/search/products?searchTerm=${encodeURIComponent(matchResults.original.name)}`, affiliateSettings)} target="_blank" rel="noreferrer" className="btn-primary" style={{ background: '#178841', textDecoration: 'none', padding: '6px 12px', fontSize: '0.9rem' }}>
+                    Search Woolworths
+                  </a>
+                  <a href={buildAffiliateUrl(`https://www.chemistwarehouse.com.au/search?query=${encodeURIComponent(matchResults.original.name)}&contexts=default`, affiliateSettings)} target="_blank" rel="noreferrer" className="btn-primary" style={{ background: '#0070ba', textDecoration: 'none', padding: '6px 12px', fontSize: '0.9rem' }}>
+                    Search Chemist Warehouse
+                  </a>
+                  <a href={`https://www.aldi.com.au/results?q=${encodeURIComponent(matchResults.original.name)}`} target="_blank" rel="noreferrer" className="btn-primary" style={{ background: '#002d72', textDecoration: 'none', padding: '6px 12px', fontSize: '0.9rem' }}>
+                    Search ALDI
+                  </a>
+                </div>
+              </div>
+            )}
+
+            {/* Input to manually add URLs */}
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              <input 
+                type="url" 
+                placeholder="Paste Coles, Woolies, or Chemist Warehouse product URL here..." 
+                value={manualUrl}
+                onChange={e => setManualUrl(e.target.value)}
+                style={{ flex: 1, padding: '8px 12px', background: 'rgba(0,0,0,0.2)', border: '1px solid var(--border)', borderRadius: 4, color: 'white' }}
+                disabled={manualLoading}
+              />
+              <button 
+                type="button" 
+                className="btn-primary"
+                onClick={handleAddManualUrl}
+                disabled={manualLoading}
+              >
+                {manualLoading ? 'Extracting...' : 'Add Link'}
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 12 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.88rem', cursor: 'pointer', color: 'var(--text-muted)' }}>
+              <input
+                type="checkbox"
+                checked={separateGroups}
+                onChange={e => setSeparateGroups(e.target.checked)}
+              />
+              Create separate dashboard cards for each selected item
+            </label>
+            <div style={{ display: 'flex', gap: 12 }}>
+              <button onClick={handleCreateGroup} className="btn-primary" disabled={matching}>
+                {matching ? 'Creating...' : `Add to Watchlist (${selectedUrls.length})`}
+              </button>
+              <button onClick={() => { setMatchResults(null); setActivePendingId(null); }} className="tab-btn" style={{ border: '1px solid var(--border)' }}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingItems.length > 0 && (
         <div className="glass-panel" style={{
           marginBottom: 28,
           border: '1.5px solid var(--accent)',
@@ -1176,9 +1575,23 @@ export default function Dashboard({ onItemClick, onNavigateTab }) {
                 {pendingItems.length === 1 ? '1 Item Queued from Chrome Bookmark' : `${pendingItems.length} Items Queued from Chrome Bookmark`}
               </span>
             </div>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-              Confirm alternative store matches to finish grouping
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              {pendingItems.length > 1 && (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={handleDirectAddAllPending}
+                  disabled={matching || Boolean(addingPendingId)}
+                  style={{ padding: '4px 12px', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: 5 }}
+                >
+                  <PlusCircle size={14} />
+                  {addingPendingId === 'all' ? 'Adding All...' : `Add All (${pendingItems.length})`}
+                </button>
+              )}
+              <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                Add directly or compare alternative store matches
+              </span>
+            </div>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1187,8 +1600,8 @@ export default function Dashboard({ onItemClick, onNavigateTab }) {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                background: 'rgba(0, 0, 0, 0.35)',
-                border: '1px solid rgba(255, 255, 255, 0.08)',
+                background: activePendingId === item.id ? 'rgba(59, 130, 246, 0.12)' : 'rgba(0, 0, 0, 0.35)',
+                border: activePendingId === item.id ? '1px solid var(--accent)' : '1px solid rgba(255, 255, 255, 0.08)',
                 borderRadius: 8,
                 padding: '10px 14px',
                 flexWrap: 'wrap',
@@ -1205,23 +1618,47 @@ export default function Dashboard({ onItemClick, onNavigateTab }) {
                     <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', display: 'flex', gap: 8, alignItems: 'center', marginTop: 2 }}>
                       <span style={{ fontWeight: 500, color: 'var(--accent)' }}>{getWebsiteName(item.url)}</span>
                       {item.price != null && <span>• ${Number(item.price).toFixed(2)}</span>}
-                      {item.status === 'ready' && <span style={{ color: 'var(--success)', fontWeight: 600 }}>• Competitor matches ready</span>}
-                      {item.status === 'matching' && <span style={{ color: 'var(--accent)', fontStyle: 'italic' }}>• Searching comparisons in background...</span>}
+                      {activePendingId === item.id && <span style={{ color: 'var(--accent)', fontWeight: 600 }}>• Reviewing in panel above</span>}
+                      {item.status === 'ready' && activePendingId !== item.id && <span style={{ color: 'var(--success)', fontWeight: 600 }}>• Competitor matches ready</span>}
+                      {item.status === 'matching' && activePendingId !== item.id && <span style={{ color: 'var(--accent)', fontStyle: 'italic' }}>• Searching comparisons in background...</span>}
                     </div>
                   </div>
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <button
+                    type="button"
                     className="btn-primary"
-                    onClick={() => handleReviewPending(item)}
-                    disabled={matching}
+                    onClick={() => handleDirectAddPending(item)}
+                    disabled={matching || addingPendingId === item.id}
+                    title="Add directly to watchlist without alternative store comparison"
                     style={{ padding: '6px 14px', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: 6 }}
                   >
-                    <Layers size={15} />
-                    Confirm Item Group
+                    <PlusCircle size={15} />
+                    {addingPendingId === item.id ? 'Adding...' : 'Add to Watchlist'}
                   </button>
                   <button
+                    type="button"
+                    className="tab-btn"
+                    onClick={() => handleReviewPending(item)}
+                    disabled={matching}
+                    title="Compare alternative store matches across Coles, Woolworths, Chemist Warehouse, Amazon, etc."
+                    style={{
+                      padding: '6px 12px',
+                      fontSize: '0.85rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      border: activePendingId === item.id ? '1px solid var(--accent)' : '1px solid var(--border)',
+                      background: activePendingId === item.id ? 'rgba(59, 130, 246, 0.15)' : 'transparent',
+                      color: activePendingId === item.id ? '#93c5fd' : 'inherit'
+                    }}
+                  >
+                    <Layers size={15} />
+                    {activePendingId === item.id ? 'Comparing...' : 'Compare Stores'}
+                  </button>
+                  <button
+                    type="button"
                     className="tab-btn"
                     onClick={() => handleDismissPending(item.id)}
                     title="Dismiss item"
@@ -1595,318 +2032,6 @@ export default function Dashboard({ onItemClick, onNavigateTab }) {
           <button onClick={() => setSelectedForDelete([])} className="tab-btn" style={{ border: '1px solid var(--border)' }}>
             Cancel
           </button>
-        </div>
-      )}
-
-      {matchResults && (
-        <div className="glass-panel" style={{ marginBottom: 32, border: '2px solid var(--accent)' }}>
-          <h3 style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span>Confirm Item Group</span>
-            {activePendingId && (
-              <span style={{ fontSize: '0.8rem', fontWeight: 500, color: 'var(--accent)', background: 'rgba(59, 130, 246, 0.15)', padding: '2px 8px', borderRadius: 4 }}>
-                from Chrome Bookmark Queue
-              </span>
-            )}
-          </h3>
-          <p style={{ color: 'var(--text-muted)', marginBottom: 24 }}>
-            We found these possible alternative matches across different retailers. Select the ones you want to group together!
-          </p>
-          
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 24 }}>
-            {/* Helper to render quantity inputs */}
-            {(() => {
-              const renderQtyInputs = (url) => {
-                const qtys = itemQuantities[url] || { packQuantity: 1, volumeQuantity: 1, volumeUnit: '', unitPricingEnabled: false };
-                const updateQty = (key, val) => {
-                  const shouldEnable = ['packQuantity', 'volumeQuantity', 'volumeUnit'].includes(key) ? true : val;
-                  setItemQuantities(prev => ({
-                    ...prev,
-                    [url]: { ...prev[url], [key]: val, unitPricingEnabled: key === 'unitPricingEnabled' ? val : (shouldEnable || (prev[url]?.unitPricingEnabled ?? false)) }
-                  }));
-                };
-                const presets = ['pack', 'chew', 'tab', 'kg', 'g', 'ml', 'L'];
-                return (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10, background: 'rgba(0,0,0,0.2)', padding: '8px 12px', borderRadius: 8 }} onClick={(e) => e.stopPropagation()}>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.85rem' }}>
-                        Pack Qty:
-                        <input type="number" min="1" step="1" value={qtys.packQuantity} onChange={e => updateQty('packQuantity', parseInt(e.target.value) || 1)} style={{ width: 55, padding: '3px 6px' }} />
-                      </label>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.85rem' }}>
-                        Size:
-                        <input type="number" min="0.1" step="0.1" value={qtys.volumeQuantity} onChange={e => updateQty('volumeQuantity', parseFloat(e.target.value) || 1)} style={{ width: 60, padding: '3px 6px' }} />
-                      </label>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.85rem' }}>
-                        Unit:
-                        <input type="text" placeholder="chew, kg..." value={qtys.volumeUnit} onChange={e => updateQty('volumeUnit', e.target.value)} style={{ width: 65, padding: '3px 6px' }} />
-                      </label>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.85rem' }}>
-                        <input type="checkbox" checked={qtys.unitPricingEnabled === true} onChange={e => updateQty('unitPricingEnabled', e.target.checked)} />
-                        Apply unit pricing
-                      </label>
-                    </div>
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Quick Unit:</span>
-                      {presets.map(p => (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() => { updateQty('volumeUnit', p); updateQty('unitPricingEnabled', true); }}
-                          style={{
-                            background: qtys.volumeUnit === p ? 'var(--accent)' : 'rgba(255,255,255,0.08)',
-                            color: qtys.volumeUnit === p ? '#fff' : 'var(--text-muted)',
-                            border: 'none',
-                            borderRadius: 4,
-                            padding: '1px 7px',
-                            fontSize: '0.75rem',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          {p}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              };
-
-              return (
-                <>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 20, padding: 16, background: 'rgba(255,255,255,0.05)', borderRadius: 12 }}>
-                    <input type="checkbox" checked={selectedUrls.includes(matchResults.original.url)} readOnly style={{ flexShrink: 0 }} />
-                    {matchResults.original.imageUrl && <img src={matchResults.original.imageUrl} style={{ width: '50%', height: 200, objectFit: 'contain', flexShrink: 0, background: 'white', borderRadius: 8, padding: 8 }} />}
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: '1.2rem', lineHeight: 1.3, marginBottom: 8 }}>{matchResults.original.name}</div>
-                      <div style={{ fontSize: '1.1rem', color: 'var(--text-muted)' }}>{getWebsiteName(matchResults.original.url)} • ${matchResults.original.price || 'Price on selection'}</div>
-                      <a href={buildAffiliateUrl(matchResults.original.url, affiliateSettings)} target="_blank" rel="noreferrer" style={{ display: 'block', marginTop: 6, fontSize: '0.9rem', color: 'var(--accent)', textDecoration: 'none', wordBreak: 'break-all' }}>{matchResults.original.url}</a>
-                      {renderQtyInputs(matchResults.original.url)}
-                    </div>
-                  </div>
-
-                  {/* Variations Section */}
-                  {matchResults.original.variations && matchResults.original.variations.hasVariations && (
-                    <div style={{ padding: 14, background: 'rgba(255,255,255,0.03)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.08)' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: '0.95rem', color: 'var(--accent)' }}>
-                          <Layers size={18} />
-                          <span>Product Variations ({matchResults.original.variations.dimensions.join(', ')})</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setShowVariations(!showVariations)}
-                          className="tab-btn"
-                          style={{ fontSize: '0.8rem', padding: '3px 8px' }}
-                        >
-                          {showVariations ? 'Hide Individual Options' : `Show Options (${matchResults.original.variations.allVariations.length})`}
-                        </button>
-                      </div>
-
-                      {/* Quick Select Buttons */}
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-                        {(matchResults.original.variations.dimensionOptions['Colour Name'] || matchResults.original.variations.dimensionOptions['Color Name']) && (
-                          <button
-                            type="button"
-                            className="tab-btn"
-                            style={{ fontSize: '0.82rem', padding: '4px 10px', borderColor: 'var(--accent)', color: 'var(--accent)' }}
-                            onClick={() => {
-                              const colorOpts = matchResults.original.variations.dimensionOptions['Colour Name'] || matchResults.original.variations.dimensionOptions['Color Name'] || [];
-                              const colorUrls = colorOpts.map(o => `https://www.amazon.com.au/dp/${o.asin}`);
-                              setSelectedUrls(prev => Array.from(new Set([...prev, ...colorUrls])));
-                            }}
-                          >
-                            + Select All Colours ({ (matchResults.original.variations.dimensionOptions['Colour Name'] || matchResults.original.variations.dimensionOptions['Color Name']).length })
-                          </button>
-                        )}
-                        {matchResults.original.variations.dimensionOptions['Size Name'] && (
-                          <button
-                            type="button"
-                            className="tab-btn"
-                            style={{ fontSize: '0.82rem', padding: '4px 10px' }}
-                            onClick={() => {
-                              const sizeOpts = matchResults.original.variations.dimensionOptions['Size Name'] || [];
-                              const sizeUrls = sizeOpts.map(o => `https://www.amazon.com.au/dp/${o.asin}`);
-                              setSelectedUrls(prev => Array.from(new Set([...prev, ...sizeUrls])));
-                            }}
-                          >
-                            + Select All Sizes ({ matchResults.original.variations.dimensionOptions['Size Name'].length })
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="tab-btn"
-                          style={{ fontSize: '0.82rem', padding: '4px 10px' }}
-                          onClick={() => {
-                            const allUrls = matchResults.original.variations.allVariations.map(v => v.url);
-                            setSelectedUrls(prev => Array.from(new Set([...prev, ...allUrls])));
-                          }}
-                        >
-                          + Select All ({ matchResults.original.variations.allVariations.length })
-                        </button>
-                        <button
-                          type="button"
-                          className="tab-btn"
-                          style={{ fontSize: '0.82rem', padding: '4px 10px', color: 'var(--text-muted)' }}
-                          onClick={() => {
-                            const varUrls = new Set(matchResults.original.variations.allVariations.map(v => v.url));
-                            setSelectedUrls(prev => prev.filter(u => !varUrls.has(u) || u === matchResults.original.url));
-                          }}
-                        >
-                          Deselect Variations
-                        </button>
-                      </div>
-
-                      {/* Swatches Grid */}
-                      {showVariations && (
-                        <div style={{ maxHeight: 220, overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 6, padding: 8, background: 'rgba(0,0,0,0.25)', borderRadius: 8, marginTop: 8 }}>
-                          {matchResults.original.variations.allVariations.map((v, vIdx) => {
-                            const isChecked = selectedUrls.includes(v.url);
-                            return (
-                              <label
-                                key={vIdx}
-                                style={{
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: 8,
-                                  padding: '6px 8px',
-                                  borderRadius: 6,
-                                  background: isChecked ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.02)',
-                                  border: isChecked ? '1px solid var(--accent)' : '1px solid rgba(255,255,255,0.04)',
-                                  cursor: 'pointer',
-                                  fontSize: '0.8rem',
-                                  margin: 0
-                                }}
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={isChecked}
-                                  onChange={(e) => {
-                                    if (e.target.checked) setSelectedUrls(prev => [...prev, v.url]);
-                                    else setSelectedUrls(prev => prev.filter(u => u !== v.url));
-                                  }}
-                                />
-                                {v.imageUrl && (
-                                  <img src={v.imageUrl} alt="" style={{ width: 24, height: 24, objectFit: 'contain', background: '#fff', borderRadius: 4, flexShrink: 0 }} />
-                                )}
-                                <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
-                                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{v.dimension}</div>
-                                  <div style={{ fontWeight: 500 }}>{v.value}</div>
-                                </div>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {matchResults.alternatives.map((alt, idx) => (
-                    <label key={idx} style={{ display: 'flex', alignItems: 'center', gap: 20, padding: 16, background: 'rgba(255,255,255,0.02)', borderRadius: 12, cursor: 'pointer', margin: 0, border: '1px solid rgba(255,255,255,0.05)' }}>
-                      <input 
-                        type="checkbox" 
-                        checked={selectedUrls.includes(alt.url)} 
-                        onChange={(e) => {
-                          if (e.target.checked) setSelectedUrls(prev => [...prev, alt.url]);
-                          else setSelectedUrls(prev => prev.filter(u => u !== alt.url));
-                        }}
-                        style={{ flexShrink: 0 }}
-                      />
-                      {alt.imageUrl && <img src={alt.imageUrl} style={{ width: '50%', height: 200, objectFit: 'contain', flexShrink: 0, background: 'white', borderRadius: 8, padding: 8 }} />}
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: '1.2rem', lineHeight: 1.3, marginBottom: 8 }}>{alt.name}</div>
-                        <div style={{ fontSize: '1.1rem', color: 'var(--text-muted)' }}>{getWebsiteName(alt.url)} • ${alt.price}</div>
-                        <a href={buildAffiliateUrl(alt.url, affiliateSettings)} target="_blank" rel="noreferrer" style={{ display: 'block', marginTop: 6, fontSize: '0.9rem', color: 'var(--accent)', textDecoration: 'none', wordBreak: 'break-all' }} onClick={(e) => e.stopPropagation()}>{alt.url}</a>
-                        {renderQtyInputs(alt.url)}
-                      </div>
-                    </label>
-                  ))}
-
-                  {/* Render manually added URLs */}
-                  {selectedUrls
-                    .filter(u => u !== matchResults.original.url && !matchResults.alternatives.find(a => a.url === u))
-                    .map((u, idx) => (
-                    <label key={`manual-${idx}`} style={{ display: 'flex', alignItems: 'center', gap: 20, padding: 16, background: 'rgba(255,255,255,0.02)', borderRadius: 12, cursor: 'pointer', margin: 0, border: '1px solid rgba(255,255,255,0.05)' }}>
-                      <input 
-                        type="checkbox" 
-                        checked={true} 
-                        onChange={(e) => {
-                          if (!e.target.checked) setSelectedUrls(prev => prev.filter(prevU => prevU !== u));
-                        }}
-                        style={{ flexShrink: 0 }}
-                      />
-                      <div style={{ width: '50%', height: 200, background: 'rgba(255,255,255,0.05)', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                        <Plus size={48} opacity={0.5} />
-                      </div>
-                      <div style={{ flex: 1, overflow: 'hidden', minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: '1.2rem', lineHeight: 1.3, marginBottom: 8 }}>Manually Added Link</div>
-                        <div style={{ fontSize: '1.1rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u}</div>
-                        {renderQtyInputs(u)}
-                      </div>
-                    </label>
-                  ))}
-                </>
-              );
-            })()}
-
-            {/* Search Fallbacks */}
-            {matchResults.alternatives.length === 0 && (
-              <div style={{ padding: 12, background: 'rgba(255,255,255,0.05)', borderRadius: 8, marginTop: 12 }}>
-                <div style={{ color: 'var(--text-muted)', marginBottom: 8, fontSize: '0.9rem' }}>Didn't find anything automatically? Try searching directly:</div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <a href={buildAffiliateUrl(`https://www.coles.com.au/search?q=${encodeURIComponent(matchResults.original.name)}`, affiliateSettings)} target="_blank" rel="noreferrer" className="btn-primary" style={{ background: '#e01a22', textDecoration: 'none', padding: '6px 12px', fontSize: '0.9rem' }}>
-                    Search Coles
-                  </a>
-                  <a href={buildAffiliateUrl(`https://www.woolworths.com.au/shop/search/products?searchTerm=${encodeURIComponent(matchResults.original.name)}`, affiliateSettings)} target="_blank" rel="noreferrer" className="btn-primary" style={{ background: '#178841', textDecoration: 'none', padding: '6px 12px', fontSize: '0.9rem' }}>
-                    Search Woolworths
-                  </a>
-                  <a href={buildAffiliateUrl(`https://www.chemistwarehouse.com.au/search?query=${encodeURIComponent(matchResults.original.name)}&contexts=default`, affiliateSettings)} target="_blank" rel="noreferrer" className="btn-primary" style={{ background: '#0070ba', textDecoration: 'none', padding: '6px 12px', fontSize: '0.9rem' }}>
-                    Search Chemist Warehouse
-                  </a>
-                  <a href={`https://www.aldi.com.au/results?q=${encodeURIComponent(matchResults.original.name)}`} target="_blank" rel="noreferrer" className="btn-primary" style={{ background: '#002d72', textDecoration: 'none', padding: '6px 12px', fontSize: '0.9rem' }}>
-                    Search ALDI
-                  </a>
-                </div>
-              </div>
-            )}
-
-            {/* Input to manually add URLs */}
-            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-              <input 
-                type="url" 
-                placeholder="Paste Coles, Woolies, or Chemist Warehouse product URL here..." 
-                value={manualUrl}
-                onChange={e => setManualUrl(e.target.value)}
-                style={{ flex: 1, padding: '8px 12px', background: 'rgba(0,0,0,0.2)', border: '1px solid var(--border)', borderRadius: 4, color: 'white' }}
-                disabled={manualLoading}
-              />
-              <button 
-                type="button" 
-                className="btn-primary"
-                onClick={handleAddManualUrl}
-                disabled={manualLoading}
-              >
-                {manualLoading ? 'Extracting...' : 'Add Link'}
-              </button>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 12 }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.88rem', cursor: 'pointer', color: 'var(--text-muted)' }}>
-              <input
-                type="checkbox"
-                checked={separateGroups}
-                onChange={e => setSeparateGroups(e.target.checked)}
-              />
-              Create separate dashboard cards for each selected item
-            </label>
-            <div style={{ display: 'flex', gap: 12 }}>
-              <button onClick={handleCreateGroup} className="btn-primary" disabled={matching}>
-                {matching ? 'Creating...' : `Add to Watchlist (${selectedUrls.length})`}
-              </button>
-              <button onClick={() => { setMatchResults(null); setActivePendingId(null); }} className="tab-btn" style={{ border: '1px solid var(--border)' }}>
-                Cancel
-              </button>
-            </div>
-          </div>
         </div>
       )}
 

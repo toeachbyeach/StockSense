@@ -304,18 +304,18 @@ app.get('/api/settings', authenticateToken, (req, res) => {
 
 // API: Update global settings
 app.post('/api/settings', authenticateToken, (req, res) => {
-  const { 
-    gmailUser, gmailAppPassword, discordWebhook, globalNotify, digestFrequency, 
+  const {
+    gmailUser, gmailAppPassword, discordWebhook, globalNotify, digestFrequency,
     latitude, longitude, dashboardColumns, hasAmazonPrime, trackAmazonUsed,
     giftCardDiscount, quietHoursEnabled, quietHoursStart, quietHoursEnd,
     telegramBotToken, telegramChatId, ntfyTopic, ntfyServer,
     amazonAssociateTag, affiliatePrefix,
     everydayRewardsExtra, flybuysMember
   } = req.body;
-  
+
   let query = `UPDATE settings SET gmailUser = ?, discordWebhook = ?, globalNotify = ?, digestFrequency = ?, latitude = ?, longitude = ?`;
   let params = [gmailUser, discordWebhook, globalNotify ? 1 : 0, digestFrequency, latitude || -33.8688, longitude || 151.2093];
-  
+
   if (gmailAppPassword && gmailAppPassword !== '••••••••••••••••') {
     query += `, gmailAppPassword = ?`;
     params.push(encrypt(gmailAppPassword));
@@ -381,9 +381,9 @@ app.post('/api/settings', authenticateToken, (req, res) => {
     query += `, flybuysMember = ?`;
     params.push(flybuysMember ? 1 : 0);
   }
-  
+
   query += ` WHERE id = 1`;
-  
+
   db.run(query, params, function (err) {
     if (err) return res.status(500).json({ error: err.message });
 
@@ -559,8 +559,8 @@ app.get('/api/basket', authenticateToken, (req, res) => {
             const qty = Math.max(1, g.routineQuantity || 1, syncedQty);
             const isRoutine = Boolean(
               hasExternalSync ||
-              g.isRoutine === 1 || 
-              g.isRoutine === true || 
+              g.isRoutine === 1 ||
+              g.isRoutine === true ||
               (g.routineFrequency && g.routineFrequency.trim() !== '')
             );
             const imageUrl = best.imageUrl || (sources.find(s => s.imageUrl)?.imageUrl) || null;
@@ -783,8 +783,8 @@ app.get('/api/basket', authenticateToken, (req, res) => {
             flybuysDollarValue,
             everydayRewardsExtra,
             flybuysMember,
-            potentialSplitSavings: (totalColesCost && totalWooliesCost) 
-              ? Math.max(0, Math.min(totalColesCost, totalWooliesCost) - totalOptimizedCost) 
+            potentialSplitSavings: (totalColesCost && totalWooliesCost)
+              ? Math.max(0, Math.min(totalColesCost, totalWooliesCost) - totalOptimizedCost)
               : 0,
             splitBreakdown,
             twoStoreOptimal: bestTwoStoreSplit,
@@ -830,7 +830,7 @@ async function checkAndQueueRoutineItems() {
         const intervalDays = getFrequencyDays(g.routineFrequency, g.intervalWeeks);
         const lastPurchasedDate = g.lastPurchased ? new Date(g.lastPurchased) : new Date(now.getTime() - (intervalDays * 24 * 60 * 60 * 1000));
         const dueDate = new Date(lastPurchasedDate.getTime() + (intervalDays * 24 * 60 * 60 * 1000));
-        
+
         // Due if within 3 days (or overdue)
         const daysUntilDue = (dueDate - now) / (1000 * 60 * 60 * 24);
         if (daysUntilDue <= 3) {
@@ -844,7 +844,7 @@ async function checkAndQueueRoutineItems() {
           if (!alreadyQueued) {
             const qty = Math.max(1, g.routineQuantity || 1);
             const externalId = `routine_${g.id}_${Math.floor(now.getTime() / (intervalDays * 24 * 60 * 60 * 1000))}`;
-            
+
             await new Promise((resIns) => {
               db.run(
                 `INSERT INTO synced_list_items (integration_id, external_id, external_service, raw_text, quantity, group_id, status)
@@ -910,7 +910,7 @@ app.post('/api/routine/purchased', authenticateToken, (req, res) => {
   const { groupId } = req.body;
   if (!groupId) return res.status(400).json({ error: 'groupId is required' });
 
-  db.run(`UPDATE product_groups SET lastPurchased = CURRENT_TIMESTAMP WHERE id = ?`, [groupId], function(err) {
+  db.run(`UPDATE product_groups SET lastPurchased = CURRENT_TIMESTAMP WHERE id = ?`, [groupId], function (err) {
     if (err) return res.status(500).json({ error: err.message });
     // Also mark active synced item complete if present
     db.run(`UPDATE synced_list_items SET status = 'completed', updatedAt = CURRENT_TIMESTAMP WHERE group_id = ? AND status = 'active'`, [groupId]);
@@ -1170,7 +1170,7 @@ app.post('/api/audit/dismiss', authenticateToken, (req, res) => {
   const { groupId } = req.body;
   if (!groupId) return res.status(400).json({ error: 'groupId is required' });
 
-  db.run(`UPDATE product_groups SET auditDismissed = 1 WHERE id = ?`, [groupId], function(err) {
+  db.run(`UPDATE product_groups SET auditDismissed = 1 WHERE id = ?`, [groupId], function (err) {
     if (err) return res.status(500).json({ error: err.message });
     res.json({ success: true, message: 'Item dismissed from single-store audit.' });
   });
@@ -1249,7 +1249,7 @@ app.get('/api/barcode/:code', authenticateToken, async (req, res) => {
       const brand = p.brands || '';
       const name = p.product_name || p.product_name_en || '';
       const quantity = p.quantity || '';
-      
+
       let fullName = [brand, name, quantity].filter(Boolean).join(' ');
       // Clean up duplicate brand repeats
       if (brand && name.toLowerCase().startsWith(brand.toLowerCase())) {
@@ -1298,7 +1298,7 @@ app.post('/api/settings/test', authenticateToken, async (req, res) => {
     const itemUrl = item?.url || null;
     const itemImageUrl = item?.imageUrl || null;
     await sendAlert(
-      "🧪 Test Alert from StockSense", 
+      "🧪 Test Alert from StockSense",
       `Success! This is a test alert for ${itemLabel}. If this item is on Amazon, the email should include your add-to-cart link and associate tag.`,
       { url: itemUrl, imageUrl: itemImageUrl }
     );
@@ -1478,7 +1478,7 @@ function filterRelevantAlternatives(originalName, candidates) {
 
     // Check brand match
     const hasBrandMatch = (primaryBrand && candTokens.has(primaryBrand)) ||
-                          (secondaryBrand && candTokens.has(secondaryBrand));
+      (secondaryBrand && candTokens.has(secondaryBrand));
 
     // Calculate token overlap
     let overlapCount = 0;
@@ -1528,14 +1528,14 @@ async function findProductMatches(url) {
   if (!original || !original.name) {
     throw new Error('Could not extract product name from URL to perform matching search.');
   }
-  
+
   // Build a smart search query: deduplicate words, remove filler, keep it concise
   const stopWords = new Set(['the', 'a', 'an', 'and', 'or', 'for', 'of', 'with', 'in', 'on', 'to', 'from', 'by', 'is', 'it', 'at', 'as', 'be', 'this', 'that', 'your', 'you', 'our', 'its']);
   const rawWords = original.name
     .replace(/[^\w\s]/g, ' ')  // strip special chars
     .split(/\s+/)
     .filter(w => w.length > 1);
-  
+
   // Deduplicate (case-insensitive) while preserving order
   const seen = new Set();
   const uniqueWords = [];
@@ -1546,21 +1546,21 @@ async function findProductMatches(url) {
       uniqueWords.push(word);
     }
   }
-  
+
   // Orchestrator: Try progressively shorter queries if no results are found
   async function searchWithDegradation(retailer, uniqueWords, lat, lng) {
     const lengths = [5, 4, 3, 2];
     let lastAttemptedQuery = '';
-    
+
     for (const len of lengths) {
       const query = uniqueWords.slice(0, len).join(' ');
       if (query === lastAttemptedQuery || !query) continue;
       lastAttemptedQuery = query;
-      
+
       const msg = `[Match Orchestrator] Trying ${retailer} search with query: "${query}"`;
       global.taskStatus = `Searching ${retailer}...`;
       log(msg);
-      
+
       let results = [];
       try {
         if (retailer === 'amazon') {
@@ -1581,7 +1581,7 @@ async function findProductMatches(url) {
       } catch (e) {
         log(`[Match Orchestrator] ${retailer} search threw error: ${e.message}`, 'ERROR');
       }
-      
+
       if (results && results.length > 0) {
         log(`[Match Orchestrator] Success! Found ${results.length} results for ${retailer} using "${query}"`);
         return results;
@@ -1590,7 +1590,7 @@ async function findProductMatches(url) {
     log(`[Match Orchestrator] Exhausted all query degradation attempts for ${retailer}. No results found.`, 'WARN');
     return [];
   }
-  
+
   original.url = url;
 
   const targetRetailers = getTargetRetailersForMatch(url, original.name);
@@ -1603,20 +1603,20 @@ async function findProductMatches(url) {
     }
     return searchWithDegradation(retailer, uniqueWords);
   });
-  
+
   const allResults = await Promise.all(promises);
-  
+
   // Filter out the exact original URL from the alternatives
   const stripQuery = (u) => { try { return new URL(u).origin + new URL(u).pathname; } catch { return u; } };
   const originalNormalized = stripQuery(original.url);
-  
+
   let alternatives = allResults.flat().filter(alt => stripQuery(alt.url) !== originalNormalized);
 
   // 1. Text & Brand Relevance Filtering: reject totally unrelated items (e.g. chicken, prawns, cat litter)
   const preCount = alternatives.length;
   alternatives = filterRelevantAlternatives(original.name, alternatives);
   log(`[Match Orchestrator] Relevance filter: kept ${alternatives.length} of ${preCount} alternatives for "${original.name}"`);
-  
+
   // 2. Visual and Color Comparison
   if (original.imageUrl && alternatives.length > 0) {
     global.taskStatus = `Analyzing product images for visual and color matching...`;
@@ -1624,17 +1624,17 @@ async function findProductMatches(url) {
     log(`[ImageMatcher] Calculating hash and colors for original image...`);
     const originalHash = await getImageHash(original.imageUrl);
     const originalColors = await getColorSignature(original.imageUrl);
-    
+
     if (originalHash) {
       log(`[ImageMatcher] Calculating hashes and colors for ${alternatives.length} alternatives...`);
       for (const alt of alternatives) {
         if (alt.imageUrl) {
           const altHash = await getImageHash(alt.imageUrl);
           const altColors = await getColorSignature(alt.imageUrl);
-          
+
           const shapeDistance = compareHashes(originalHash, altHash);
           const colorDistance = compareColors(originalColors, altColors);
-          
+
           // Color mismatch raises visual distance
           alt.visualDistance = colorDistance === 1 ? Math.max(shapeDistance, 0.6) : shapeDistance;
           log(`[ImageMatcher] Distance for "${alt.name}": Shape=${shapeDistance.toFixed(3)}, ColorMismatch=${colorDistance === 1}, Total=${alt.visualDistance.toFixed(3)}`);
@@ -1642,18 +1642,18 @@ async function findProductMatches(url) {
           alt.visualDistance = null;
         }
       }
-      
+
       // Filter out hard visual mismatches (distance > 0.65) where image was analyzed
       const visualFiltered = alternatives.filter(alt => alt.visualDistance === null || alt.visualDistance <= 0.65);
       if (visualFiltered.length > 0) {
         alternatives = visualFiltered;
       }
-      
+
       // Sort by closest visual match without mutating product titles
       alternatives.sort((a, b) => (a.visualDistance ?? 0.5) - (b.visualDistance ?? 0.5));
     }
   }
-  
+
   global.taskStatus = '';
 
   const enrichItemWithUnits = (prod) => {
@@ -1675,7 +1675,7 @@ async function findProductMatches(url) {
     prod.unitPrice = unitInfo.unitPrice;
     prod.unitPriceDisplay = unitInfo.display;
   };
-  
+
   if (original) {
     enrichItemWithUnits(original);
   }
@@ -1722,7 +1722,7 @@ async function findProductMatches(url) {
 app.post('/api/match', authenticateToken, async (req, res) => {
   const { url } = req.body;
   if (!url || !url.trim()) return res.status(400).json({ error: 'URL or product name is required' });
-  
+
   const trimmed = url.trim();
   if (!trimmed.startsWith('http')) {
     log(`[Match] Input is a product name/query: "${trimmed}". Searching across stores...`);
@@ -1773,7 +1773,7 @@ app.post('/api/match', authenticateToken, async (req, res) => {
 // API: Manual link match fallback
 app.post('/api/match/manual', authenticateToken, async (req, res) => {
   const { url } = req.body;
-  
+
   if (!url) {
     return res.status(400).json({ error: 'URL is required' });
   }
@@ -1781,7 +1781,7 @@ app.post('/api/match/manual', authenticateToken, async (req, res) => {
   try {
     global.taskStatus = 'Manually scraping URL...';
     let alternative = null;
-    
+
     // Supports Coles, Woolworths, Chemist Warehouse, Amazon, Pet Circle, Bunnings, Officeworks, JB Hi-Fi, The Iconic, etc.
     if (url.includes('coles.com.au') || url.includes('woolworths.com.au') || url.includes('aldi.com.au')) {
       const { scrapeSupermarket } = require('./scrapers/supermarkets');
@@ -1797,9 +1797,9 @@ app.post('/api/match/manual', authenticateToken, async (req, res) => {
     } else {
       alternative = await scrapeRetailer(url);
     }
-    
+
     global.taskStatus = '';
-    
+
     if (alternative && alternative.name) {
       alternative.url = url;
       const parsed = parseProductQuantity(alternative.name);
@@ -1904,7 +1904,7 @@ app.get('/api/pending-items', authenticateToken, (req, res) => {
       const parsed = (rows || []).map(r => {
         let parsedMatches = null;
         if (r.matchResults) {
-          try { parsedMatches = JSON.parse(r.matchResults); } catch {}
+          try { parsedMatches = JSON.parse(r.matchResults); } catch { }
         }
         return { ...r, matchResults: parsedMatches };
       });
@@ -1933,7 +1933,7 @@ app.post('/api/pending-items', authenticateToken, async (req, res) => {
     db.run(
       `INSERT INTO pending_items (url, name, imageUrl, price, rawPrice, shippingPrice, isPrime, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'matching')`,
       [url, itemName || 'New item', itemImage, itemPrice, itemRawPrice, itemShippingPrice, itemIsPrime],
-      function(insErr) {
+      function (insErr) {
         if (insErr) return res.status(500).json({ error: insErr.message });
         const pendingId = this.lastID;
         res.json({ id: pendingId, name: itemName, url, status: 'matching' });
@@ -1964,7 +1964,7 @@ app.post('/api/pending-items', authenticateToken, async (req, res) => {
 // API: Delete / dismiss a pending item
 app.delete('/api/pending-items/:id', authenticateToken, (req, res) => {
   const id = Number(req.params.id);
-  db.run(`DELETE FROM pending_items WHERE id = ?`, [id], function(err) {
+  db.run(`DELETE FROM pending_items WHERE id = ?`, [id], function (err) {
     if (err) return res.status(500).json({ error: err.message });
     res.json({ success: true, deleted: this.changes > 0 });
   });
@@ -1996,11 +1996,13 @@ app.post('/api/groups', authenticateToken, (req, res) => {
       const unitPricingEnabled = (item.manualUnitPricing !== undefined || item.unitPricingEnabled !== undefined)
         ? (item.manualUnitPricing === 1 || item.manualUnitPricing === true || item.unitPricingEnabled === 1 || item.unitPricingEnabled === true)
         : Boolean(detected.unitPricingEnabled);
+      const curPrice = item.currentPrice != null ? item.currentPrice : (item.price != null ? item.price : null);
+      const rawPrice = item.rawPrice != null ? item.rawPrice : curPrice;
 
       db.run(
         `INSERT INTO product_groups (name, type, intervalWeeks, currentPrice, lowestPrice, highestPrice, targetPrice, notifyBelow, tags, isRoutine, routineFrequency, routineQuantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [groupName, type || 'watching', intervalWeeks || 4, null, null, null, effectiveTarget, effectiveTarget, tags || null, rFlag, rFreq, rQty],
-        function(err) {
+        function (err) {
           if (err) {
             if (!hasError) { hasError = true; res.status(400).json({ error: err.message }); }
             return;
@@ -2008,45 +2010,94 @@ app.post('/api/groups', authenticateToken, (req, res) => {
           const groupId = this.lastID;
           createdIds.push(groupId);
 
-          db.run(
-            `INSERT INTO items (group_id, url, name, currentPrice, rawPrice, shippingPrice, isPrime, lowestPrice, highestPrice, imageUrl, inStock, status, lastChecked, packQuantity, volumeQuantity, volumeUnit, manualUnitPricing, targetPrice, notifyBelow, isRoutine, routineFrequency, routineQuantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [groupId, item.url, item.name || groupName, item.currentPrice, item.rawPrice != null ? item.rawPrice : item.currentPrice, item.shippingPrice || 0, item.isPrime ? 1 : 0, item.currentPrice, item.currentPrice, item.imageUrl, item.inStock || 'In Stock', 'OK', pQty, vQty, vUnit, unitPricingEnabled ? 1 : 0, effectiveTarget, effectiveTarget, rFlag, rFreq, rQty],
-            function(itemErr) {
-              if (!itemErr) {
-                const itemId = this.lastID;
-                if (!item.currentPrice) {
-                  db.get('SELECT * FROM items WHERE id = ?', [itemId], (e, dbItem) => {
-                    if (dbItem) syncItem(dbItem);
-                  });
-                } else {
-                  db.run(`INSERT INTO price_history (item_id, price) VALUES (?, ?)`, [itemId, item.currentPrice], () => {
-                    updateGroupPrice(groupId);
-                  });
+          db.get('SELECT id FROM items WHERE url = ?', [item.url], (chkErr, existing) => {
+            if (existing) {
+              db.run(
+                `UPDATE items SET 
+                  group_id = ?, 
+                  name = COALESCE(?, name), 
+                  currentPrice = COALESCE(?, currentPrice), 
+                  rawPrice = COALESCE(?, rawPrice), 
+                  shippingPrice = ?, 
+                  isPrime = ?, 
+                  imageUrl = COALESCE(?, imageUrl), 
+                  inStock = COALESCE(?, inStock), 
+                  status = 'OK', 
+                  lastChecked = datetime('now'), 
+                  packQuantity = ?, 
+                  volumeQuantity = ?, 
+                  volumeUnit = ?, 
+                  manualUnitPricing = ?, 
+                  targetPrice = COALESCE(?, targetPrice), 
+                  notifyBelow = COALESCE(?, notifyBelow), 
+                  isRoutine = ?, 
+                  routineFrequency = ?, 
+                  routineQuantity = ? 
+                WHERE id = ?`,
+                [groupId, item.name || groupName, curPrice, rawPrice, item.shippingPrice || 0, item.isPrime ? 1 : 0, item.imageUrl, item.inStock || 'In Stock', pQty, vQty, vUnit, unitPricingEnabled ? 1 : 0, effectiveTarget, effectiveTarget, rFlag, rFreq, rQty, existing.id],
+                function (updateErr) {
+                  if (updateErr) log(`[Groups] Error updating item ${existing.id}: ${updateErr.message}`, 'ERROR');
+                  const itemId = existing.id;
+                  if (curPrice != null) {
+                    db.run(`INSERT INTO price_history (item_id, price) VALUES (?, ?)`, [itemId, curPrice], () => {
+                      updateGroupPrice(groupId);
+                    });
+                  } else {
+                    db.get('SELECT * FROM items WHERE id = ?', [itemId], (e, dbItem) => {
+                      if (dbItem) syncItem(dbItem);
+                    });
+                  }
+                  completed++;
+                  if (completed === items.length && !hasError) {
+                    createBackup();
+                    res.json({ id: createdIds[0], ids: createdIds, count: createdIds.length });
+                  }
                 }
-              }
-              completed++;
-              if (completed === items.length && !hasError) {
-                createBackup();
-                res.json({ id: createdIds[0], ids: createdIds, count: createdIds.length });
-              }
+              );
+            } else {
+              db.run(
+                `INSERT INTO items (group_id, url, name, currentPrice, rawPrice, shippingPrice, isPrime, lowestPrice, highestPrice, imageUrl, inStock, status, lastChecked, packQuantity, volumeQuantity, volumeUnit, manualUnitPricing, targetPrice, notifyBelow, isRoutine, routineFrequency, routineQuantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [groupId, item.url, item.name || groupName, curPrice, rawPrice, item.shippingPrice || 0, item.isPrime ? 1 : 0, curPrice, curPrice, item.imageUrl, item.inStock || 'In Stock', 'OK', pQty, vQty, vUnit, unitPricingEnabled ? 1 : 0, effectiveTarget, effectiveTarget, rFlag, rFreq, rQty],
+                function (itemErr) {
+                  if (!itemErr) {
+                    const itemId = this.lastID;
+                    if (curPrice == null) {
+                      db.get('SELECT * FROM items WHERE id = ?', [itemId], (e, dbItem) => {
+                        if (dbItem) syncItem(dbItem);
+                      });
+                    } else {
+                      db.run(`INSERT INTO price_history (item_id, price) VALUES (?, ?)`, [itemId, curPrice], () => {
+                        updateGroupPrice(groupId);
+                      });
+                    }
+                  } else {
+                    log(`[Groups] Error inserting item for group ${groupId}: ${itemErr.message}`, 'ERROR');
+                  }
+                  completed++;
+                  if (completed === items.length && !hasError) {
+                    createBackup();
+                    res.json({ id: createdIds[0], ids: createdIds, count: createdIds.length });
+                  }
+                }
+              );
             }
-          );
+          });
         }
       );
     });
     return;
   }
-  
+
   db.run(
     `INSERT INTO product_groups (name, type, intervalWeeks, currentPrice, lowestPrice, highestPrice, targetPrice, notifyBelow, tags, isRoutine, routineFrequency, routineQuantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [name || 'New Group', type || 'watching', intervalWeeks || 4, null, null, null, effectiveTarget, effectiveTarget, tags || null, rFlag, rFreq, rQty],
-    function(err) {
+    function (err) {
       if (err) return res.status(400).json({ error: err.message });
       const groupId = this.lastID;
-      
+
       const items = itemsData || (urls ? urls.map(u => ({ url: u })) : []);
       let pendingInserts = items.length;
-      
+
       if (pendingInserts === 0) {
         return res.json({ id: groupId });
       }
@@ -2059,29 +2110,73 @@ app.post('/api/groups', authenticateToken, (req, res) => {
         const unitPricingEnabled = (item.manualUnitPricing !== undefined || item.unitPricingEnabled !== undefined)
           ? (item.manualUnitPricing === 1 || item.manualUnitPricing === true || item.unitPricingEnabled === 1 || item.unitPricingEnabled === true)
           : Boolean(detected.unitPricingEnabled);
-        
-        db.run(`INSERT INTO items (group_id, url, name, currentPrice, rawPrice, shippingPrice, isPrime, lowestPrice, highestPrice, imageUrl, inStock, status, lastChecked, packQuantity, volumeQuantity, volumeUnit, manualUnitPricing, targetPrice, notifyBelow, isRoutine, routineFrequency, routineQuantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-          [groupId, item.url, item.name, item.currentPrice, item.rawPrice != null ? item.rawPrice : item.currentPrice, item.shippingPrice || 0, item.isPrime ? 1 : 0, item.currentPrice, item.currentPrice, item.imageUrl, item.inStock || 'In Stock', 'OK', pQty, vQty, vUnit, unitPricingEnabled ? 1 : 0, effectiveTarget, effectiveTarget, rFlag, rFreq, rQty], 
-          function(err) {
-            if (!err) {
-               const itemId = this.lastID;
-               if (!item.currentPrice) {
-                 db.get('SELECT * FROM items WHERE id = ?', [itemId], (err, dbItem) => {
-                   if (dbItem) syncItem(dbItem);
-                 });
-               } else {
-                 db.run(`INSERT INTO price_history (item_id, price) VALUES (?, ?)`, [itemId, item.currentPrice], () => {
-                   updateGroupPrice(groupId);
-                 });
-               }
+        const curPrice = item.currentPrice != null ? item.currentPrice : (item.price != null ? item.price : null);
+        const rawPrice = item.rawPrice != null ? item.rawPrice : curPrice;
+
+        db.get('SELECT id FROM items WHERE url = ?', [item.url], (chkErr, existing) => {
+          const onFinished = (itemId) => {
+            if (curPrice == null) {
+              db.get('SELECT * FROM items WHERE id = ?', [itemId], (e, dbItem) => {
+                if (dbItem) syncItem(dbItem);
+              });
+            } else {
+              db.run(`INSERT INTO price_history (item_id, price) VALUES (?, ?)`, [itemId, curPrice], () => {
+                updateGroupPrice(groupId);
+              });
             }
             pendingInserts--;
             if (pendingInserts === 0) {
               updateGroupPrice(groupId);
             }
+          };
+
+          if (existing) {
+            db.run(
+              `UPDATE items SET 
+                group_id = ?, 
+                name = COALESCE(?, name), 
+                currentPrice = COALESCE(?, currentPrice), 
+                rawPrice = COALESCE(?, rawPrice), 
+                shippingPrice = ?, 
+                isPrime = ?, 
+                imageUrl = COALESCE(?, imageUrl), 
+                inStock = COALESCE(?, inStock), 
+                status = 'OK', 
+                lastChecked = datetime('now'), 
+                packQuantity = ?, 
+                volumeQuantity = ?, 
+                volumeUnit = ?, 
+                manualUnitPricing = ?, 
+                targetPrice = COALESCE(?, targetPrice), 
+                notifyBelow = COALESCE(?, notifyBelow), 
+                isRoutine = ?, 
+                routineFrequency = ?, 
+                routineQuantity = ? 
+              WHERE id = ?`,
+              [groupId, item.name || name, curPrice, rawPrice, item.shippingPrice || 0, item.isPrime ? 1 : 0, item.imageUrl, item.inStock || 'In Stock', pQty, vQty, vUnit, unitPricingEnabled ? 1 : 0, effectiveTarget, effectiveTarget, rFlag, rFreq, rQty, existing.id],
+              function (updateErr) {
+                if (updateErr) log(`[Groups] Error updating item ${existing.id}: ${updateErr.message}`, 'ERROR');
+                onFinished(existing.id);
+              }
+            );
+          } else {
+            db.run(
+              `INSERT INTO items (group_id, url, name, currentPrice, rawPrice, shippingPrice, isPrime, lowestPrice, highestPrice, imageUrl, inStock, status, lastChecked, packQuantity, volumeQuantity, volumeUnit, manualUnitPricing, targetPrice, notifyBelow, isRoutine, routineFrequency, routineQuantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [groupId, item.url, item.name || name, curPrice, rawPrice, item.shippingPrice || 0, item.isPrime ? 1 : 0, curPrice, curPrice, item.imageUrl, item.inStock || 'In Stock', 'OK', pQty, vQty, vUnit, unitPricingEnabled ? 1 : 0, effectiveTarget, effectiveTarget, rFlag, rFreq, rQty],
+              function (itemErr) {
+                if (itemErr) {
+                  log(`[Groups] Error inserting item for group ${groupId}: ${itemErr.message}`, 'ERROR');
+                  pendingInserts--;
+                  if (pendingInserts === 0) updateGroupPrice(groupId);
+                  return;
+                }
+                onFinished(this.lastID);
+              }
+            );
+          }
         });
       });
-      
+
       res.json({ id: groupId });
       createBackup();
     }
@@ -2095,11 +2190,11 @@ app.post('/api/items', authenticateToken, (req, res) => {
   db.run(
     `INSERT INTO items (url, type, routineFrequency, routineQuantity) VALUES (?, ?, ?, ?)`,
     [url, type || 'watching', routineFrequency, routineQuantity || 1],
-    function(err) {
+    function (err) {
       if (err) return res.status(400).json({ error: err.message });
       const newItemId = this.lastID;
       res.json({ id: newItemId });
-      
+
       // Immediately trigger background sync for the new item
       db.get('SELECT * FROM items WHERE id = ?', [newItemId], (err, item) => {
         if (!err && item) {
@@ -2121,7 +2216,7 @@ app.delete('/api/items/:id', authenticateToken, (req, res) => {
       db.run(`DELETE FROM price_history WHERE item_id IN (${itemIds.join(',')})`);
       db.run(`DELETE FROM items WHERE group_id = ?`, [id]);
     }
-    db.run(`DELETE FROM product_groups WHERE id = ?`, [id], function(err) {
+    db.run(`DELETE FROM product_groups WHERE id = ?`, [id], function (err) {
       if (err) return res.status(500).json({ error: err.message });
       res.json({ success: true });
     });
@@ -2134,7 +2229,7 @@ app.delete('/api/items/sources/:sourceId', authenticateToken, (req, res) => {
   log(`Deleting source ${sourceId} from database`);
   db.run('DELETE FROM price_history WHERE item_id = ?', [sourceId], (err) => {
     if (err) return res.status(500).json({ error: err.message });
-    db.run('DELETE FROM items WHERE id = ?', [sourceId], function(delErr) {
+    db.run('DELETE FROM items WHERE id = ?', [sourceId], function (delErr) {
       if (delErr) return res.status(500).json({ error: delErr.message });
       res.json({ success: true });
     });
@@ -2227,7 +2322,7 @@ app.get('/api/debug', (req, res) => {
 app.get('/api/items/:id', authenticateToken, (req, res) => {
   const id = Number(req.params.id);
   console.log(`[API] GET /api/items/${id} called (raw param: "${req.params.id}")`);
-  
+
   const groupQuery = `SELECT g.*, 
     COALESCE(g.lastChecked, (SELECT MAX(lastChecked) FROM items WHERE group_id = g.id)) as lastChecked, 
     (SELECT imageUrl FROM items WHERE group_id = g.id LIMIT 1) as imageUrl, 
@@ -2239,7 +2334,7 @@ app.get('/api/items/:id', authenticateToken, (req, res) => {
     (SELECT usedCondition FROM items WHERE group_id = g.id AND usedPrice IS NOT NULL ORDER BY usedPrice ASC LIMIT 1) as usedCondition,
     (SELECT usedSeller FROM items WHERE group_id = g.id AND usedPrice IS NOT NULL ORDER BY usedPrice ASC LIMIT 1) as usedSeller
     FROM product_groups g WHERE g.id = ?`;
-  
+
   const returnGroup = (groupId) => {
     db.get(groupQuery, [groupId], (err, row) => {
       if (err) {
@@ -2250,7 +2345,7 @@ app.get('/api/items/:id', authenticateToken, (req, res) => {
         console.warn(`[API] GET /api/items/${id} GROUP ${groupId} NOT FOUND in product_groups`);
         return res.status(404).json({ error: 'Item not found' });
       }
-      
+
       db.all('SELECT id, url, name, currentPrice, rawPrice, shippingPrice, isPrime, status, packQuantity, volumeQuantity, volumeUnit, manualUnitPricing as unitPricingEnabled, inStock, lastChecked, usedPrice, usedRawPrice, usedShippingPrice, usedIsPrime, usedCondition, usedConditionNote, usedSeller, usedOffers, trackCondition, variations, subscribePrice, subscribeSave, trackSubscribe FROM items WHERE group_id = ?', [groupId], (err, items) => {
         if (err) {
           console.error(`[API] GET /api/items/${id} (items) ERROR:`, err.message);
@@ -2308,7 +2403,7 @@ app.get('/api/items/:id', authenticateToken, (req, res) => {
           };
         });
         row.bestSourceId = bestSourceId;
-        
+
         // Compute Sale Cycle Prediction for this item
         db.all(
           `SELECT p.price, p.timestamp FROM price_history p JOIN items i ON p.item_id = i.id WHERE i.group_id = ? ORDER BY p.timestamp ASC`,
@@ -2322,14 +2417,14 @@ app.get('/api/items/:id', authenticateToken, (req, res) => {
       });
     });
   };
-  
+
   // First try: look up as a group ID directly
   db.get('SELECT id FROM product_groups WHERE id = ?', [id], (err, group) => {
     if (group) {
       console.log(`[API] GET /api/items/${id} - found as group ID directly`);
       return returnGroup(id);
     }
-    
+
     // Fallback: maybe the frontend passed an items-table ID instead of a group ID
     console.log(`[API] GET /api/items/${id} - not a group ID, checking items table as fallback...`);
     db.get('SELECT group_id FROM items WHERE id = ?', [id], (err, item) => {
@@ -2337,7 +2432,7 @@ app.get('/api/items/:id', authenticateToken, (req, res) => {
         console.log(`[API] GET /api/items/${id} - FALLBACK: found item ${id} belongs to group ${item.group_id}`);
         return returnGroup(item.group_id);
       }
-      
+
       console.warn(`[API] GET /api/items/${id} - NOT FOUND in groups or items tables`);
       // Log what actually exists for debugging
       db.all('SELECT id FROM product_groups', [], (err, groups) => {
@@ -2385,32 +2480,56 @@ app.post('/api/items/:id/sources', authenticateToken, (req, res) => {
         const cond = s.trackCondition || 'any';
         const curPrice = s.price != null ? parseFloat(s.price) : (s.currentPrice != null ? parseFloat(s.currentPrice) : null);
 
-        db.run(
-          `INSERT INTO items (group_id, url, name, currentPrice, rawPrice, shippingPrice, isPrime, lowestPrice, highestPrice, imageUrl, inStock, status, lastChecked, packQuantity, volumeQuantity, volumeUnit, manualUnitPricing, trackCondition) 
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, ?, ?)`,
-          [groupId, sUrl, s.name || null, curPrice, curPrice, s.shippingPrice || 0, s.isPrime ? 1 : 0, curPrice, curPrice, s.imageUrl || null, s.inStock || 'In Stock', 'OK', pQty, vQty, vUnit, enabled ? 1 : 0, cond],
-          function(insertErr) {
-            if (!insertErr) {
-              insertedCount++;
-              const itemId = this.lastID;
-              if (curPrice != null) {
-                db.run(`INSERT INTO price_history (item_id, price) VALUES (?, ?)`, [itemId, curPrice], () => {
-                  updateGroupPrice(groupId);
-                });
-              }
-              // Always trigger sync in background to capture full variations and guarantee accurate pack alignment
-              db.get('SELECT * FROM items WHERE id = ?', [itemId], (e, dbItem) => {
-                if (dbItem) syncItem(dbItem);
+        db.get('SELECT id FROM items WHERE url = ?', [sUrl], (chkErr, existing) => {
+          const onFinished = (itemId) => {
+            insertedCount++;
+            if (curPrice != null) {
+              db.run(`INSERT INTO price_history (item_id, price) VALUES (?, ?)`, [itemId, curPrice], () => {
+                updateGroupPrice(groupId);
               });
             }
+            // Always trigger sync in background to capture full variations and guarantee accurate pack alignment
+            db.get('SELECT * FROM items WHERE id = ?', [itemId], (e, dbItem) => {
+              if (dbItem) syncItem(dbItem);
+            });
             completed++;
             if (completed === sources.length && !hasError) {
               updateGroupPrice(groupId);
               createBackup();
               res.json({ success: true, count: insertedCount });
             }
+          };
+
+          if (existing) {
+            db.run(
+              `UPDATE items SET group_id = ?, name = COALESCE(?, name), currentPrice = COALESCE(?, currentPrice), rawPrice = COALESCE(?, rawPrice), shippingPrice = ?, isPrime = ?, imageUrl = COALESCE(?, imageUrl), inStock = COALESCE(?, inStock), status = 'OK', lastChecked = datetime('now'), packQuantity = ?, volumeQuantity = ?, volumeUnit = ?, manualUnitPricing = ?, trackCondition = ? WHERE id = ?`,
+              [groupId, s.name || null, curPrice, curPrice, s.shippingPrice || 0, s.isPrime ? 1 : 0, s.imageUrl || null, s.inStock || 'In Stock', pQty, vQty, vUnit, enabled ? 1 : 0, cond, existing.id],
+              function (updateErr) {
+                if (updateErr) log(`[Sources] Error updating item ${existing.id}: ${updateErr.message}`, 'ERROR');
+                onFinished(existing.id);
+              }
+            );
+          } else {
+            db.run(
+              `INSERT INTO items (group_id, url, name, currentPrice, rawPrice, shippingPrice, isPrime, lowestPrice, highestPrice, imageUrl, inStock, status, lastChecked, packQuantity, volumeQuantity, volumeUnit, manualUnitPricing, trackCondition) 
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, ?, ?)`,
+              [groupId, sUrl, s.name || null, curPrice, curPrice, s.shippingPrice || 0, s.isPrime ? 1 : 0, curPrice, curPrice, s.imageUrl || null, s.inStock || 'In Stock', 'OK', pQty, vQty, vUnit, enabled ? 1 : 0, cond],
+              function (insertErr) {
+                if (insertErr) {
+                  log(`[Sources] Error inserting source for group ${groupId}: ${insertErr.message}`, 'ERROR');
+                  completed++;
+                  if (completed === sources.length && !hasError) {
+                    updateGroupPrice(groupId);
+                    createBackup();
+                    res.json({ success: true, count: insertedCount });
+                  }
+                  return;
+                }
+                onFinished(this.lastID);
+              }
+            );
           }
-        );
+        });
       });
     });
     return;
@@ -2418,7 +2537,7 @@ app.post('/api/items/:id/sources', authenticateToken, (req, res) => {
 
   // Single URL insertion
   if (!url) return res.status(400).json({ error: 'URL is required' });
-  
+
   db.get('SELECT id, name FROM product_groups WHERE id = ?', [groupId], async (err, group) => {
     if (err) return res.status(500).json({ error: err.message });
     if (!group) return res.status(404).json({ error: 'Group not found' });
@@ -2437,18 +2556,35 @@ app.post('/api/items/:id/sources', authenticateToken, (req, res) => {
     const vUnit = volumeUnit || (pQty > 1 ? 'chew' : '');
     const enabled = manualUnitPricing !== undefined ? manualUnitPricing : (unitPricingEnabled !== undefined ? unitPricingEnabled : 1);
     const cond = trackCondition || 'any';
-    
-    db.run(`INSERT INTO items (group_id, url, packQuantity, volumeQuantity, volumeUnit, manualUnitPricing, trackCondition) VALUES (?, ?, ?, ?, ?, ?, ?)`, [groupId, url, pQty, vQty, vUnit, enabled ? 1 : 0, cond], function(insertErr) {
-      if (insertErr) return res.status(500).json({ error: insertErr.message });
-      const itemId = this.lastID;
-      
-      // Trigger sync for this new item immediately
-      db.get('SELECT * FROM items WHERE id = ?', [itemId], (e, it) => {
-        if (it) syncItem(it);
-      });
-      
-      res.json({ success: true, id: itemId });
-      createBackup();
+
+    db.get('SELECT id FROM items WHERE url = ?', [url], (chkErr, existing) => {
+      if (existing) {
+        db.run(
+          `UPDATE items SET group_id = ?, packQuantity = ?, volumeQuantity = ?, volumeUnit = ?, manualUnitPricing = ?, trackCondition = ?, status = 'OK' WHERE id = ?`,
+          [groupId, pQty, vQty, vUnit, enabled ? 1 : 0, cond, existing.id],
+          function (updateErr) {
+            if (updateErr) return res.status(500).json({ error: updateErr.message });
+            db.get('SELECT * FROM items WHERE id = ?', [existing.id], (e, it) => {
+              if (it) syncItem(it);
+            });
+            res.json({ success: true, id: existing.id });
+            createBackup();
+          }
+        );
+      } else {
+        db.run(`INSERT INTO items (group_id, url, packQuantity, volumeQuantity, volumeUnit, manualUnitPricing, trackCondition) VALUES (?, ?, ?, ?, ?, ?, ?)`, [groupId, url, pQty, vQty, vUnit, enabled ? 1 : 0, cond], function (insertErr) {
+          if (insertErr) return res.status(500).json({ error: insertErr.message });
+          const itemId = this.lastID;
+
+          // Trigger sync for this new item immediately
+          db.get('SELECT * FROM items WHERE id = ?', [itemId], (e, it) => {
+            if (it) syncItem(it);
+          });
+
+          res.json({ success: true, id: itemId });
+          createBackup();
+        });
+      }
     });
   });
 });
@@ -2568,9 +2704,9 @@ app.put('/api/items/sources/:sourceId', authenticateToken, (req, res) => {
     db.run(
       `UPDATE items SET packQuantity = ?, volumeQuantity = ?, volumeUnit = ?, manualUnitPricing = ?, trackCondition = ?, trackSubscribe = ? WHERE id = ?`,
       [pQty, vQty, vUnit, enabled ? 1 : 0, newCond, newSub, sourceId],
-      async function(updateErr) {
+      async function (updateErr) {
         if (updateErr) return res.status(500).json({ error: updateErr.message });
-        
+
         // If trackCondition or trackSubscribe changed, re-sync this item so prices reflect the chosen condition immediately
         if ((trackCondition !== undefined && trackCondition !== item.trackCondition) || (trackSubscribe !== undefined && trackSubscribe !== item.trackSubscribe)) {
           db.get('SELECT * FROM items WHERE id = ?', [sourceId], (e, it) => {
@@ -2613,9 +2749,9 @@ app.post('/api/items/sources/:sourceId/select-variation', authenticateToken, asy
     db.run(
       `UPDATE items SET name = ?, currentPrice = ?, rawPrice = ?, lowestPrice = ?, highestPrice = ?, packQuantity = ?, volumeQuantity = ?, volumeUnit = ?, manualUnitPricing = ?, url = ?, lastChecked = datetime('now') WHERE id = ?`,
       [newName, numPrice, numPrice, newLowest, newHighest, pQty, vQty, vUnit, enabled, newUrl, sourceId],
-      async function(err) {
+      async function (err) {
         if (err) return res.status(500).json({ error: err.message });
-        
+
         // Clean up any historical price readings that belonged to a much smaller pack variant
         db.run(`UPDATE price_history SET price = ? WHERE item_id = ? AND price < ?`, [numPrice, sourceId, numPrice * 0.5], () => {
           db.run(`INSERT INTO price_history (item_id, price, timestamp) VALUES (?, ?, datetime('now'))`, [sourceId, numPrice], async () => {
@@ -2672,7 +2808,7 @@ app.post('/api/history/batch', authenticateToken, (req, res) => {
 app.get('/api/items/:id/history', authenticateToken, (req, res) => {
   const id = Number(req.params.id);
   console.log(`[API] GET /api/items/${id}/history called`);
-  
+
   const fetchHistory = (groupId) => {
     const query = `
       SELECT 
@@ -2698,11 +2834,11 @@ app.get('/api/items/:id/history', authenticateToken, (req, res) => {
       res.json(rows);
     });
   };
-  
+
   // Check if it's a group ID first
   db.get('SELECT id FROM product_groups WHERE id = ?', [id], (err, group) => {
     if (group) return fetchHistory(id);
-    
+
     // Fallback: resolve item ID to group ID
     db.get('SELECT group_id FROM items WHERE id = ?', [id], (err, item) => {
       if (item && item.group_id) {
@@ -2834,14 +2970,14 @@ app.put('/api/items/:id', authenticateToken, (req, res) => {
     db.run(
       `UPDATE product_groups SET isAutoBuy = ?, notifyAbove = ?, notifyBelow = ?, notify = ?, type = ?, intervalWeeks = ?, targetPrice = ?, tags = ?, isRoutine = ?, routineFrequency = ?, routineQuantity = ?${resetAlert} WHERE id = ?`,
       [isAutoBuy ? 1 : 0, effectiveNotifyAbove, effectiveTarget, notify ? 1 : 0, type, intervalWeeks, effectiveTarget, tags || null, rFlag, rFreq, rQty, id],
-      function(err) {
+      function (err) {
         if (err) return res.status(500).json({ error: err.message });
-        
+
         db.run(`UPDATE items SET isRoutine = ?, routineFrequency = ?, routineQuantity = ?, targetPrice = ?, notifyBelow = ? WHERE group_id = ?`, [rFlag, rFreq, rQty, effectiveTarget, effectiveTarget, id]);
-        
+
         // Re-evaluate group price / alerts immediately so newly configured target price triggers alert right away
         updateGroupPrice(id);
-        
+
         res.json({ success: true, isRoutine: Boolean(rFlag), routineFrequency: rFreq, routineQuantity: rQty, targetPrice: effectiveTarget, notifyBelow: effectiveTarget });
       }
     );
@@ -2852,10 +2988,10 @@ async function updateGroupPrice(groupId) {
   return new Promise((resolve) => {
     db.get('SELECT *, (SELECT i.imageUrl FROM items i WHERE i.group_id = product_groups.id AND i.imageUrl IS NOT NULL AND i.imageUrl != "" LIMIT 1) as fallbackImageUrl FROM product_groups WHERE id = ?', [groupId], (err, group) => {
       if (err || !group) return resolve();
-      
+
       db.all('SELECT id, url, currentPrice, packQuantity, volumeQuantity, volumeUnit, manualUnitPricing, usedPrice, usedCondition, usedSeller, imageUrl FROM items WHERE group_id = ? AND (currentPrice IS NOT NULL OR usedPrice IS NOT NULL)', [groupId], (err, items) => {
         if (err || !items || items.length === 0) return resolve();
-        
+
         const usedItems = items.filter(it => it.usedPrice != null);
         const minUsed = usedItems.length > 0
           ? usedItems.reduce((best, it) => (best === null || it.usedPrice < best.usedPrice ? it : best), null)
@@ -2880,10 +3016,10 @@ async function updateGroupPrice(groupId) {
         const productUrl = winningItem ? winningItem.url : null;
         const purchaseUrl = productUrl ? buildAmazonCartLink(productUrl) : null;
         const productImageUrl = winningItem?.imageUrl || group.fallbackImageUrl || (items.find(it => it.imageUrl)?.imageUrl) || null;
-        
+
         const lowest = group.lowestPrice ? Math.min(group.lowestPrice, bestPurchasePrice) : bestPurchasePrice;
         const highest = group.highestPrice ? Math.max(group.highestPrice, bestPurchasePrice) : bestPurchasePrice;
-        
+
         // Compute 30-day and all-time average price stats for the group (standardized by unit multiplier)
         db.get(
           `SELECT 
@@ -3144,7 +3280,7 @@ async function syncItem(item) {
               }
             }
           }
-        } catch (e) {}
+        } catch (e) { }
       }
 
       if (item.url.includes('coles.com.au') || item.url.includes('woolworths.com.au') || item.url.includes('aldi.com.au') || item.url.includes('iga.com.au')) {
@@ -3394,13 +3530,13 @@ app.post('/api/groups/:id/reset', authenticateToken, (req, res) => {
   const groupId = Number(req.params.id);
   db.run(`UPDATE product_groups SET currentPrice = NULL, lowestPrice = NULL, highestPrice = NULL, lastChecked = NULL WHERE id = ?`, [groupId], (err) => {
     if (err) return res.status(500).json({ error: err.message });
-    
+
     db.run(`UPDATE items SET currentPrice = NULL, lowestPrice = NULL, highestPrice = NULL WHERE group_id = ?`, [groupId], (err) => {
       if (err) return res.status(500).json({ error: err.message });
-      
+
       db.run(`DELETE FROM price_history WHERE item_id IN (SELECT id FROM items WHERE group_id = ?)`, [groupId], (err) => {
         if (err) return res.status(500).json({ error: err.message });
-        
+
         // Asynchronously sync all items in group
         db.all('SELECT * FROM items WHERE group_id = ?', [groupId], async (err, items) => {
           if (!err && items) {
@@ -3409,7 +3545,7 @@ app.post('/api/groups/:id/reset', authenticateToken, (req, res) => {
             }
           }
         });
-        
+
         res.json({ success: true, message: 'Group history wiped and sync started' });
       });
     });
@@ -3514,15 +3650,15 @@ cron.schedule('0 8 * * *', () => {
   log('Checking for digest emails...');
   db.get('SELECT * FROM settings WHERE id = 1', (err, settings) => {
     if (err || !settings || !settings.globalNotify) return;
-    
+
     const today = new Date().getDay(); // 0 = Sunday, 1 = Monday
     const isWeeklyDay = (today === 1); // Monday is weekly digest day
-    
+
     if (settings.digestFrequency === 'weekly' && !isWeeklyDay) return;
-    
+
     db.all("SELECT * FROM items WHERE type = 'autodeliver' AND notify = 1", [], async (err, items) => {
       if (err || items.length === 0) return;
-      
+
       let message = `Here is your ${settings.digestFrequency} digest for Auto-Deliver items:\n\n`;
       for (const item of items) {
         const avgRow = await new Promise(res => {
@@ -3535,7 +3671,7 @@ cron.schedule('0 8 * * *', () => {
         const avgStr = avgRow && avgRow.avg30d != null ? ` | 30d Avg: $${avgRow.avg30d.toFixed(2)}` : '';
         message += `- ${item.name}\n  Current Price: $${item.currentPrice?.toFixed(2) || '--'}${avgStr} (Interval: ${item.intervalWeeks} wks)\n\n`;
       }
-      
+
       sendAlert(`StockSense ${settings.digestFrequency.toUpperCase()} Digest`, message);
     });
   });
@@ -3583,7 +3719,7 @@ app.listen(PORT, () => {
 function createBackup() {
   const backupPath = path.resolve(__dirname, 'data', 'database.backup.sqlite');
   if (fs.existsSync(backupPath)) {
-    try { fs.unlinkSync(backupPath); } catch (e) {}
+    try { fs.unlinkSync(backupPath); } catch (e) { }
   }
   db.run(`VACUUM INTO ?`, [backupPath], (err) => {
     if (err) console.error('[Backup] Failed to create backup:', err);
@@ -3658,19 +3794,19 @@ function createDropSnapshot(group, minEntry, pricedItems, baselinePrice, minPric
 app.get('/api/backup/export', authenticateToken, (req, res) => {
   const exportPath = path.resolve(__dirname, 'data', 'database.export.sqlite');
   if (fs.existsSync(exportPath)) {
-    try { fs.unlinkSync(exportPath); } catch (e) {}
+    try { fs.unlinkSync(exportPath); } catch (e) { }
   }
-  
+
   db.run(`VACUUM INTO ?`, [exportPath], (err) => {
     if (err) {
       console.error('[Backup] Failed to export database:', err);
       return res.status(500).json({ error: 'Failed to generate export file.' });
     }
-    res.download(exportPath, `stocksense-backup-${new Date().toISOString().slice(0,10)}.sqlite`, (err) => {
+    res.download(exportPath, `stocksense-backup-${new Date().toISOString().slice(0, 10)}.sqlite`, (err) => {
       // Clean up after download if possible
       if (!err) {
         setTimeout(() => {
-          try { fs.unlinkSync(exportPath); } catch (e) {}
+          try { fs.unlinkSync(exportPath); } catch (e) { }
         }, 10000);
       }
     });
@@ -3680,7 +3816,7 @@ app.get('/api/backup/export', authenticateToken, (req, res) => {
 // API: Import database backup
 app.post('/api/backup/import', authenticateToken, upload.single('database'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
-  
+
   const dbPath = path.resolve(__dirname, 'data', 'database.sqlite');
   const tempPath = req.file.path;
 
@@ -3690,7 +3826,7 @@ app.post('/api/backup/import', authenticateToken, upload.single('database'), (re
       console.error('[Backup] Error closing DB before import:', err);
       return res.status(500).json({ error: 'Failed to close DB for import' });
     }
-    
+
     // Overwrite the DB
     try {
       // Delete WAL and SHM files to prevent corruption with the new DB
@@ -3701,10 +3837,10 @@ app.post('/api/backup/import', authenticateToken, upload.single('database'), (re
 
       fs.copyFileSync(tempPath, dbPath);
       fs.unlinkSync(tempPath);
-      
+
       console.log('[Backup] Successfully imported database. Restarting server process to reinitialize DB...');
       res.json({ success: true, message: 'Database imported successfully. The server is restarting.' });
-      
+
       // Exit the process so Docker can restart it and re-initialize the DB cleanly
       setTimeout(() => process.exit(0), 1000);
     } catch (copyErr) {
