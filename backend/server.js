@@ -1942,6 +1942,7 @@ app.post('/api/groups', authenticateToken, (req, res) => {
   const rFlag = (isRoutine === true || isRoutine === 1 || isRoutine === '1') ? 1 : (routineFrequency ? 1 : 0);
   const rFreq = routineFrequency || (rFlag ? 'weekly' : null);
   const rQty = routineQuantity ? Math.max(1, parseInt(routineQuantity, 10)) : 1;
+  const effectiveTarget = (targetPrice != null && targetPrice !== '') ? Number(targetPrice) : ((req.body.notifyBelow != null && req.body.notifyBelow !== '') ? Number(req.body.notifyBelow) : null);
 
   if (separateGroups && items.length > 1) {
     const createdIds = [];
@@ -1959,8 +1960,8 @@ app.post('/api/groups', authenticateToken, (req, res) => {
         : Boolean(detected.unitPricingEnabled);
 
       db.run(
-        `INSERT INTO product_groups (name, type, intervalWeeks, currentPrice, lowestPrice, highestPrice, targetPrice, tags, isRoutine, routineFrequency, routineQuantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [groupName, type || 'watching', intervalWeeks || 4, null, null, null, targetPrice || null, tags || null, rFlag, rFreq, rQty],
+        `INSERT INTO product_groups (name, type, intervalWeeks, currentPrice, lowestPrice, highestPrice, targetPrice, notifyBelow, tags, isRoutine, routineFrequency, routineQuantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [groupName, type || 'watching', intervalWeeks || 4, null, null, null, effectiveTarget, effectiveTarget, tags || null, rFlag, rFreq, rQty],
         function(err) {
           if (err) {
             if (!hasError) { hasError = true; res.status(400).json({ error: err.message }); }
@@ -1970,8 +1971,8 @@ app.post('/api/groups', authenticateToken, (req, res) => {
           createdIds.push(groupId);
 
           db.run(
-            `INSERT INTO items (group_id, url, name, currentPrice, rawPrice, shippingPrice, isPrime, lowestPrice, highestPrice, imageUrl, inStock, status, lastChecked, packQuantity, volumeQuantity, volumeUnit, manualUnitPricing, targetPrice, isRoutine, routineFrequency, routineQuantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [groupId, item.url, item.name || groupName, item.currentPrice, item.rawPrice != null ? item.rawPrice : item.currentPrice, item.shippingPrice || 0, item.isPrime ? 1 : 0, item.currentPrice, item.currentPrice, item.imageUrl, item.inStock || 'In Stock', 'OK', pQty, vQty, vUnit, unitPricingEnabled ? 1 : 0, targetPrice || null, rFlag, rFreq, rQty],
+            `INSERT INTO items (group_id, url, name, currentPrice, rawPrice, shippingPrice, isPrime, lowestPrice, highestPrice, imageUrl, inStock, status, lastChecked, packQuantity, volumeQuantity, volumeUnit, manualUnitPricing, targetPrice, notifyBelow, isRoutine, routineFrequency, routineQuantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [groupId, item.url, item.name || groupName, item.currentPrice, item.rawPrice != null ? item.rawPrice : item.currentPrice, item.shippingPrice || 0, item.isPrime ? 1 : 0, item.currentPrice, item.currentPrice, item.imageUrl, item.inStock || 'In Stock', 'OK', pQty, vQty, vUnit, unitPricingEnabled ? 1 : 0, effectiveTarget, effectiveTarget, rFlag, rFreq, rQty],
             function(itemErr) {
               if (!itemErr) {
                 const itemId = this.lastID;
@@ -1999,8 +2000,8 @@ app.post('/api/groups', authenticateToken, (req, res) => {
   }
   
   db.run(
-    `INSERT INTO product_groups (name, type, intervalWeeks, currentPrice, lowestPrice, highestPrice, targetPrice, tags, isRoutine, routineFrequency, routineQuantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [name || 'New Group', type || 'watching', intervalWeeks || 4, null, null, null, targetPrice || null, tags || null, rFlag, rFreq, rQty],
+    `INSERT INTO product_groups (name, type, intervalWeeks, currentPrice, lowestPrice, highestPrice, targetPrice, notifyBelow, tags, isRoutine, routineFrequency, routineQuantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [name || 'New Group', type || 'watching', intervalWeeks || 4, null, null, null, effectiveTarget, effectiveTarget, tags || null, rFlag, rFreq, rQty],
     function(err) {
       if (err) return res.status(400).json({ error: err.message });
       const groupId = this.lastID;
@@ -2021,8 +2022,8 @@ app.post('/api/groups', authenticateToken, (req, res) => {
           ? (item.manualUnitPricing === 1 || item.manualUnitPricing === true || item.unitPricingEnabled === 1 || item.unitPricingEnabled === true)
           : Boolean(detected.unitPricingEnabled);
         
-        db.run(`INSERT INTO items (group_id, url, name, currentPrice, rawPrice, shippingPrice, isPrime, lowestPrice, highestPrice, imageUrl, inStock, status, lastChecked, packQuantity, volumeQuantity, volumeUnit, manualUnitPricing, targetPrice, isRoutine, routineFrequency, routineQuantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?)`, 
-          [groupId, item.url, item.name, item.currentPrice, item.rawPrice != null ? item.rawPrice : item.currentPrice, item.shippingPrice || 0, item.isPrime ? 1 : 0, item.currentPrice, item.currentPrice, item.imageUrl, item.inStock || 'In Stock', 'OK', pQty, vQty, vUnit, unitPricingEnabled ? 1 : 0, targetPrice || null, rFlag, rFreq, rQty], 
+        db.run(`INSERT INTO items (group_id, url, name, currentPrice, rawPrice, shippingPrice, isPrime, lowestPrice, highestPrice, imageUrl, inStock, status, lastChecked, packQuantity, volumeQuantity, volumeUnit, manualUnitPricing, targetPrice, notifyBelow, isRoutine, routineFrequency, routineQuantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+          [groupId, item.url, item.name, item.currentPrice, item.rawPrice != null ? item.rawPrice : item.currentPrice, item.shippingPrice || 0, item.isPrime ? 1 : 0, item.currentPrice, item.currentPrice, item.imageUrl, item.inStock || 'In Stock', 'OK', pQty, vQty, vUnit, unitPricingEnabled ? 1 : 0, effectiveTarget, effectiveTarget, rFlag, rFreq, rQty], 
           function(err) {
             if (!err) {
                const itemId = this.lastID;
@@ -2740,16 +2741,31 @@ app.put('/api/items/:id', authenticateToken, (req, res) => {
   const rFreq = routineFrequency !== undefined ? (routineFrequency || null) : null;
   const rQty = routineQuantity !== undefined ? Math.max(1, parseInt(routineQuantity, 10)) : 1;
 
-  db.run(
-    `UPDATE product_groups SET isAutoBuy = ?, notifyAbove = ?, notifyBelow = ?, notify = ?, type = ?, intervalWeeks = ?, targetPrice = ?, tags = ?, isRoutine = ?, routineFrequency = ?, routineQuantity = ? WHERE id = ?`,
-    [isAutoBuy ? 1 : 0, notifyAbove, notifyBelow, notify ? 1 : 0, type, intervalWeeks, targetPrice || null, tags || null, rFlag, rFreq, rQty, id],
-    function(err) {
-      if (err) return res.status(500).json({ error: err.message });
-      
-      db.run(`UPDATE items SET isRoutine = ?, routineFrequency = ?, routineQuantity = ? WHERE group_id = ?`, [rFlag, rFreq, rQty, id]);
-      res.json({ success: true, isRoutine: Boolean(rFlag), routineFrequency: rFreq, routineQuantity: rQty });
-    }
-  );
+  const effectiveTarget = (notifyBelow !== undefined && notifyBelow !== null && notifyBelow !== '')
+    ? Number(notifyBelow)
+    : ((targetPrice !== undefined && targetPrice !== null && targetPrice !== '') ? Number(targetPrice) : null);
+  const effectiveNotifyAbove = (notifyAbove !== undefined && notifyAbove !== null && notifyAbove !== '') ? Number(notifyAbove) : null;
+
+  db.get('SELECT currentPrice, notifyBelow, targetPrice FROM product_groups WHERE id = ?', [id], (getErr, prevGroup) => {
+    const prevTarget = prevGroup ? (prevGroup.notifyBelow ?? prevGroup.targetPrice) : null;
+    const targetChanged = effectiveTarget !== null && effectiveTarget !== prevTarget;
+    const resetAlert = targetChanged ? `, lastAlertedPrice = NULL, lastAlertedType = NULL` : '';
+
+    db.run(
+      `UPDATE product_groups SET isAutoBuy = ?, notifyAbove = ?, notifyBelow = ?, notify = ?, type = ?, intervalWeeks = ?, targetPrice = ?, tags = ?, isRoutine = ?, routineFrequency = ?, routineQuantity = ?${resetAlert} WHERE id = ?`,
+      [isAutoBuy ? 1 : 0, effectiveNotifyAbove, effectiveTarget, notify ? 1 : 0, type, intervalWeeks, effectiveTarget, tags || null, rFlag, rFreq, rQty, id],
+      function(err) {
+        if (err) return res.status(500).json({ error: err.message });
+        
+        db.run(`UPDATE items SET isRoutine = ?, routineFrequency = ?, routineQuantity = ?, targetPrice = ?, notifyBelow = ? WHERE group_id = ?`, [rFlag, rFreq, rQty, effectiveTarget, effectiveTarget, id]);
+        
+        // Re-evaluate group price / alerts immediately so newly configured target price triggers alert right away
+        updateGroupPrice(id);
+        
+        res.json({ success: true, isRoutine: Boolean(rFlag), routineFrequency: rFreq, routineQuantity: rQty, targetPrice: effectiveTarget, notifyBelow: effectiveTarget });
+      }
+    );
+  });
 });
 
 async function updateGroupPrice(groupId) {
@@ -2817,25 +2833,61 @@ async function updateGroupPrice(groupId) {
               }
             }
 
-            if (group.notify && group.currentPrice && bestPurchasePrice != null) {
-              let alertMessage = null;
-              let alertSubject = `StockSense Alert: ${group.name.substring(0, 25)}`;
-              const displayPriceStr = `$${bestPurchasePrice.toFixed(2)}${bestUnitPriceDisplay ? ` (${bestUnitPriceDisplay})` : ''}`;
+            // Alert evaluation
+            const groupNotifyEnabled = (group.notify !== 0 && group.notify !== false && group.notify !== '0');
+            const targetThreshold = (group.notifyBelow != null && group.notifyBelow !== '') ? Number(group.notifyBelow) : ((group.targetPrice != null && group.targetPrice !== '') ? Number(group.targetPrice) : null);
+            const lastAlertPrice = group.lastAlertedPrice != null ? Number(group.lastAlertedPrice) : null;
+            const lastAlertAt = group.lastAlertedAt ? new Date(group.lastAlertedAt).getTime() : 0;
+            const hoursSinceLastAlert = lastAlertAt > 0 ? (Date.now() - lastAlertAt) / (1000 * 60 * 60) : Infinity;
 
-              if (group.notifyAbove && bestPurchasePrice >= group.notifyAbove && group.currentPrice < group.notifyAbove) {
-                alertSubject = `📈 Price Spike: ${group.name.substring(0, 25)}`;
+            let alertMessage = null;
+            let alertSubject = null;
+            let alertType = null;
+            const displayPriceStr = `$${bestPurchasePrice.toFixed(2)}${bestUnitPriceDisplay ? ` (${bestUnitPriceDisplay})` : ''}`;
+
+            if (groupNotifyEnabled && bestPurchasePrice != null) {
+              // 1. Target Price Met
+              if (targetThreshold != null && bestPurchasePrice <= targetThreshold) {
+                const isNewDrop = lastAlertPrice == null || bestPurchasePrice < (lastAlertPrice - 0.01);
+                const isFirstTargetAlert = group.lastAlertedType !== 'target';
+                const isReminder = hoursSinceLastAlert >= (7 * 24);
+
+                if (isFirstTargetAlert || isNewDrop || isReminder) {
+                  alertType = 'target';
+                  alertSubject = `🎯 Target Price Met: ${group.name.substring(0, 30)}`;
+                  alertMessage = `TARGET MET! ${group.name} is now ${displayPriceStr}${baselineAvg != null ? ` (30d avg unit: $${baselineAvg.toFixed(2)})` : ''}. Your target of $${targetThreshold.toFixed(2)} was reached. Buy now!`;
+                }
+              }
+              // 2. Price Spike Alert
+              else if (group.notifyAbove && bestPurchasePrice >= group.notifyAbove && (group.lastAlertedPrice == null || group.lastAlertedPrice < group.notifyAbove)) {
+                alertType = 'spike';
+                alertSubject = `📈 Price Spike: ${group.name.substring(0, 30)}`;
                 alertMessage = `PRICE SPIKE ALERT! ${group.name} just jumped to ${displayPriceStr}${baselineAvg != null ? ` (30d avg unit: $${baselineAvg.toFixed(2)})` : ''}.`;
-              } else if (group.notifyBelow && bestPurchasePrice <= group.notifyBelow && group.currentPrice > group.notifyBelow) {
-                alertSubject = `🎯 Target Price Met: ${group.name.substring(0, 25)}`;
-                alertMessage = `PRICE DROP ALERT! ${group.name} is now ${displayPriceStr}${baselineAvg != null ? ` (30d avg unit: $${baselineAvg.toFixed(2)})` : ''}. Target of $${group.notifyBelow.toFixed(2)} reached. Buy now!`;
-              } else if (baselineAvg != null && bestUnitPrice <= baselineAvg * 0.5 && (group.unitPrice ? group.unitPrice > bestUnitPrice : group.currentPrice > bestPurchasePrice)) {
-                // Drop is 50%+ below the 30-day average price (prevents false alerts when a price doubles and returns to normal)
-                alertSubject = `🔥 50%+ Massive Drop: ${group.name.substring(0, 25)}`;
+              }
+              // 3. Massive 50%+ Drop
+              else if (baselineAvg != null && bestUnitPrice <= baselineAvg * 0.5 && (lastAlertPrice == null || bestPurchasePrice < (lastAlertPrice - 0.01))) {
+                alertType = 'massive_drop';
+                alertSubject = `🔥 50%+ Massive Drop: ${group.name.substring(0, 30)}`;
                 alertMessage = `MASSIVE 50%+ DROP! ${group.name} dropped to ${displayPriceStr} (30d avg unit: $${baselineAvg.toFixed(2)}, saving ${discountPct}%). Buy now!`;
+              }
+              // 4. On Sale / Catalogue Special Alert (e.g. 20%+ discount off 30-day average)
+              else if (isOnSaleFlag === 1 && (group.lastAlertedType !== 'sale' || (lastAlertPrice != null && bestPurchasePrice < (lastAlertPrice - 0.01)) || hoursSinceLastAlert >= 72)) {
+                alertType = 'sale';
+                alertSubject = `🏷️ On Sale (${discountPct}% off): ${group.name.substring(0, 30)}`;
+                alertMessage = `SALE ALERT! ${group.name} is now on sale for ${displayPriceStr} (${discountPct}% off its 30-day avg unit price of $${baselineAvg.toFixed(2)}). Buy now!`;
+              }
+              // 5. New All-Time Lowest Price or Significant Price Drop (>=10% drop from previous price)
+              else if ((group.lowestPrice != null && bestPurchasePrice < (group.lowestPrice - 0.05)) || (group.currentPrice != null && bestPurchasePrice <= (group.currentPrice * 0.9))) {
+                if (lastAlertPrice == null || bestPurchasePrice < (lastAlertPrice - 0.01)) {
+                  alertType = 'drop';
+                  const dropAmount = group.currentPrice ? (group.currentPrice - bestPurchasePrice).toFixed(2) : null;
+                  alertSubject = `📉 Price Drop: ${group.name.substring(0, 30)}`;
+                  alertMessage = `PRICE DROP ALERT! ${group.name} dropped to ${displayPriceStr}${dropAmount ? ` (down $${dropAmount} from $${group.currentPrice.toFixed(2)})` : ''}${group.lowestPrice && bestPurchasePrice < group.lowestPrice ? ` — New all-time low!` : ''}.`;
+                }
               }
 
               if (alertMessage) {
-                log(`Triggering alert: ${alertMessage}`);
+                log(`[Alert] Triggering ${alertType} alert for "${group.name}": ${alertMessage}`);
                 sendAlert(alertSubject, alertMessage, {
                   productUrl,
                   purchaseUrl,
@@ -2857,9 +2909,19 @@ async function updateGroupPrice(groupId) {
               }
             }
 
+            // Determine updated alert state
+            let updatedAlertPrice = alertType ? bestPurchasePrice : group.lastAlertedPrice;
+            let updatedAlertAt = alertType ? new Date().toISOString() : group.lastAlertedAt;
+            let updatedAlertType = alertType ? alertType : group.lastAlertedType;
+
+            // If price rose back above target threshold, reset alertType so next drop below target alerts again
+            if (targetThreshold != null && bestPurchasePrice > targetThreshold && group.lastAlertedType === 'target') {
+              updatedAlertType = null;
+            }
+
             db.run(
-              `UPDATE product_groups SET currentPrice = ?, lowestPrice = ?, highestPrice = ?, unitPrice = ?, unitPriceDisplay = ?, lastChecked = datetime('now'), status = 'OK', isOnSale = ?, usedPrice = ?, usedCondition = ?, usedSeller = ? WHERE id = ?`,
-              [bestPurchasePrice, lowest, highest, bestUnitPrice, bestUnitPriceDisplay, isOnSaleFlag, bestUsedPrice, bestUsedCondition, bestUsedSeller, groupId],
+              `UPDATE product_groups SET currentPrice = ?, lowestPrice = ?, highestPrice = ?, unitPrice = ?, unitPriceDisplay = ?, lastChecked = datetime('now'), status = 'OK', isOnSale = ?, usedPrice = ?, usedCondition = ?, usedSeller = ?, lastAlertedPrice = ?, lastAlertedAt = ?, lastAlertedType = ? WHERE id = ?`,
+              [bestPurchasePrice, lowest, highest, bestUnitPrice, bestUnitPriceDisplay, isOnSaleFlag, bestUsedPrice, bestUsedCondition, bestUsedSeller, updatedAlertPrice, updatedAlertAt, updatedAlertType, groupId],
               () => resolve()
             );
           }
@@ -2901,6 +2963,63 @@ cron.schedule('0 12 * * *', async () => {
     log(`[CRON] Scraper health probe failed: ${e.message}`, 'ERROR');
   }
 });
+
+// Evaluate price alerts for single items that do not belong to a product group
+function checkUngroupedItemAlert(item, effectivePrice, lowest, highest) {
+  if (!item || effectivePrice == null) return;
+  const itemNotifyEnabled = (item.notify !== 0 && item.notify !== false && item.notify !== '0');
+  if (!itemNotifyEnabled) return;
+
+  const targetThreshold = (item.notifyBelow != null && item.notifyBelow !== '') ? Number(item.notifyBelow) : ((item.targetPrice != null && item.targetPrice !== '') ? Number(item.targetPrice) : null);
+  const lastAlertPrice = item.lastAlertedPrice != null ? Number(item.lastAlertedPrice) : null;
+  const lastAlertAt = item.lastAlertedAt ? new Date(item.lastAlertedAt).getTime() : 0;
+  const hoursSinceLastAlert = lastAlertAt > 0 ? (Date.now() - lastAlertAt) / (1000 * 60 * 60) : Infinity;
+
+  let alertMessage = null;
+  let alertSubject = null;
+  let alertType = null;
+  const displayPriceStr = `$${effectivePrice.toFixed(2)}`;
+
+  if (targetThreshold != null && effectivePrice <= targetThreshold) {
+    const isNewDrop = lastAlertPrice == null || effectivePrice < (lastAlertPrice - 0.01);
+    const isFirstTargetAlert = item.lastAlertedType !== 'target';
+    const isReminder = hoursSinceLastAlert >= (7 * 24);
+
+    if (isFirstTargetAlert || isNewDrop || isReminder) {
+      alertType = 'target';
+      alertSubject = `🎯 Target Price Met: ${(item.name || 'Item').substring(0, 30)}`;
+      alertMessage = `TARGET MET! ${item.name || 'Your tracked item'} is now ${displayPriceStr}. Target of $${targetThreshold.toFixed(2)} reached. Buy now!`;
+    }
+  } else if (item.notifyAbove && effectivePrice >= item.notifyAbove && (lastAlertPrice == null || lastAlertPrice < item.notifyAbove)) {
+    alertType = 'spike';
+    alertSubject = `📈 Price Spike: ${(item.name || 'Item').substring(0, 30)}`;
+    alertMessage = `PRICE SPIKE ALERT! ${item.name || 'Your tracked item'} jumped to ${displayPriceStr}.`;
+  } else if (item.lowestPrice != null && effectivePrice < (item.lowestPrice - 0.05)) {
+    if (lastAlertPrice == null || effectivePrice < (lastAlertPrice - 0.01)) {
+      alertType = 'drop';
+      alertSubject = `📉 Price Drop: ${(item.name || 'Item').substring(0, 30)}`;
+      alertMessage = `PRICE DROP ALERT! ${item.name || 'Your tracked item'} dropped to ${displayPriceStr} (New all-time lowest price!).`;
+    }
+  }
+
+  if (alertMessage) {
+    log(`[Alert] Triggering ${alertType} alert for ungrouped item "${item.name}": ${alertMessage}`);
+    sendAlert(alertSubject, alertMessage, {
+      productUrl: item.url,
+      currentPrice: effectivePrice
+    });
+
+    let updatedType = alertType;
+    if (targetThreshold != null && effectivePrice > targetThreshold && item.lastAlertedType === 'target') {
+      updatedType = null;
+    }
+
+    db.run(
+      `UPDATE items SET lastAlertedPrice = ?, lastAlertedAt = datetime('now'), lastAlertedType = ? WHERE id = ?`,
+      [effectivePrice, updatedType, item.id]
+    );
+  }
+}
 
 // If a group still has a placeholder name (e.g. from the quick-add bookmarklet),
 // adopt the real product name once we've scraped it.
@@ -3122,7 +3241,11 @@ async function syncItem(item) {
           `UPDATE items SET name = ?, currentPrice = ?, rawPrice = ?, shippingPrice = ?, isPrime = ?, lowestPrice = ?, highestPrice = ?, inStock = ?, imageUrl = ?, lastChecked = ?, status = 'OK', subscribePrice = ?, subscribeSave = ?, packQuantity = ?, volumeQuantity = ?, volumeUnit = ?, manualUnitPricing = ?, variations = COALESCE(?, variations), usedPrice = ?, usedRawPrice = ?, usedShippingPrice = ?, usedIsPrime = ?, usedCondition = ?, usedConditionNote = ?, usedSeller = ?, usedOffers = ? WHERE id = ?`,
           [result.name, effectivePrice, finalRawPrice, finalShippingPrice, finalIsPrime ? 1 : 0, lowest, highest, result.inStock, result.imageUrl, now, result.subscribePrice || null, result.subscribeSave ? 1 : 0, pQty || 1, vQty || 1, vUnit || '', manualUnitPricing ? 1 : 0, variationsJson, effectiveUsedPrice, usedRawPrice, usedShippingPrice, usedIsPrime ? 1 : 0, usedCondition, usedConditionNote, usedSeller, usedOffersJson, item.id],
           () => {
-            if (item.group_id) updateGroupPrice(item.group_id);
+            if (item.group_id) {
+              updateGroupPrice(item.group_id);
+            } else {
+              checkUngroupedItemAlert(item, effectivePrice, lowest, highest);
+            }
           }
         );
 

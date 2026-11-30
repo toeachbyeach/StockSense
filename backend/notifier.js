@@ -143,7 +143,7 @@ async function getSettings() {
 async function sendAlert(subject, message, options = {}) {
   try {
     const settings = await getSettings();
-    if (!settings.globalNotify) {
+    if (settings.globalNotify === 0 || settings.globalNotify === false) {
       log('Global notifications are disabled, skipping alert.');
       return;
     }
@@ -152,6 +152,18 @@ async function sendAlert(subject, message, options = {}) {
       log(`Notification suppressed during quiet hours (${settings.quietHoursStart} - ${settings.quietHoursEnd}): ${subject}`);
       return;
     }
+
+    const hasEmail = Boolean(settings.gmailUser && settings.gmailAppPassword);
+    const hasDiscord = Boolean(settings.discordWebhook);
+    const hasTelegram = Boolean(settings.telegramBotToken && settings.telegramChatId);
+    const hasNtfy = Boolean(settings.ntfyTopic);
+
+    if (!hasEmail && !hasDiscord && !hasTelegram && !hasNtfy) {
+      log(`[Notifier] Alert triggered ("${subject}"), but no notification channels are configured (Email, Discord, Telegram, NTFY). Configure them in Settings.`, 'WARN');
+      return;
+    }
+
+    log(`[Notifier] Dispatching alert: "${subject}" to active channels: [${[hasEmail && 'Email', hasDiscord && 'Discord', hasTelegram && 'Telegram', hasNtfy && 'NTFY'].filter(Boolean).join(', ')}]`);
 
     const rawProductUrl = options.productUrl || options.url || null;
     const tag = (settings.amazonAssociateTag || process.env.AMAZON_ASSOCIATE_TAG || process.env.AMAZON_AFFILIATE_TAG || '').trim();
@@ -288,13 +300,26 @@ async function sendAlert(subject, message, options = {}) {
           if (cashback.cashrewards) teleText += `💰 [Cashrewards Cashback (${cashback.cashrewards.rate})](${cashback.cashrewards.url})\n`;
         }
 
-        await axios.post(`https://api.telegram.org/bot${settings.telegramBotToken}/sendMessage`, {
-          chat_id: settings.telegramChatId,
-          text: teleText,
-          parse_mode: 'Markdown',
-          disable_web_page_preview: false
-        });
-        log(`Telegram alert sent successfully: ${subject}`);
+        try {
+          await axios.post(`https://api.telegram.org/bot${settings.telegramBotToken}/sendMessage`, {
+            chat_id: settings.telegramChatId,
+            text: teleText,
+            parse_mode: 'Markdown',
+            disable_web_page_preview: false
+          });
+          log(`Telegram alert sent successfully: ${subject}`);
+        } catch (tgErr) {
+          if (tgErr.response?.data?.description?.includes("can't parse entities")) {
+            await axios.post(`https://api.telegram.org/bot${settings.telegramBotToken}/sendMessage`, {
+              chat_id: settings.telegramChatId,
+              text: `${subject}\n\n${message}`,
+              disable_web_page_preview: false
+            });
+            log(`Telegram alert sent successfully (plain text fallback): ${subject}`);
+          } else {
+            throw tgErr;
+          }
+        }
       } catch (err) {
         log(`Failed to send Telegram alert: ${err.message}`, 'ERROR');
       }

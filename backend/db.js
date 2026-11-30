@@ -223,11 +223,17 @@ function initDB() {
     db.run(`ALTER TABLE product_groups ADD COLUMN isRoutine BOOLEAN DEFAULT 0`, (err) => { /* Ignore if exists */ });
     db.run(`ALTER TABLE product_groups ADD COLUMN auditDismissed BOOLEAN DEFAULT 0`, (err) => { /* Ignore if exists */ });
     db.run(`ALTER TABLE product_groups ADD COLUMN lastPurchased DATETIME`, (err) => { /* Ignore if exists */ });
+    db.run(`ALTER TABLE product_groups ADD COLUMN lastAlertedPrice REAL`, (err) => { /* Ignore if exists */ });
+    db.run(`ALTER TABLE product_groups ADD COLUMN lastAlertedAt DATETIME`, (err) => { /* Ignore if exists */ });
+    db.run(`ALTER TABLE product_groups ADD COLUMN lastAlertedType TEXT`, (err) => { /* Ignore if exists */ });
     db.run(`ALTER TABLE items ADD COLUMN couponDiscount REAL DEFAULT 0`, (err) => { /* Ignore if exists */ });
     db.run(`ALTER TABLE items ADD COLUMN targetPrice REAL`, (err) => { /* Ignore if exists */ });
     db.run(`ALTER TABLE items ADD COLUMN routineFrequency TEXT`, (err) => { /* Ignore if exists */ });
     db.run(`ALTER TABLE items ADD COLUMN routineQuantity INTEGER DEFAULT 1`, (err) => { /* Ignore if exists */ });
     db.run(`ALTER TABLE items ADD COLUMN isRoutine BOOLEAN DEFAULT 0`, (err) => { /* Ignore if exists */ });
+    db.run(`ALTER TABLE items ADD COLUMN lastAlertedPrice REAL`, (err) => { /* Ignore if exists */ });
+    db.run(`ALTER TABLE items ADD COLUMN lastAlertedAt DATETIME`, (err) => { /* Ignore if exists */ });
+    db.run(`ALTER TABLE items ADD COLUMN lastAlertedType TEXT`, (err) => { /* Ignore if exists */ });
 
     // Pending bookmarklet items queue table
     db.run(`

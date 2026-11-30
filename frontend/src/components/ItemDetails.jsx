@@ -119,7 +119,7 @@ export default function ItemDetails({ itemId, onBack }) {
       
       // Initialize form
       setNotifyAbove(itemData.notifyAbove || '');
-      setNotifyBelow(itemData.notifyBelow || '');
+      setNotifyBelow((itemData.notifyBelow != null && itemData.notifyBelow !== '') ? itemData.notifyBelow : (itemData.targetPrice || ''));
       setIsAutoBuy(Boolean(itemData.isAutoBuy));
       setNotify(Boolean(itemData.notify));
       setType(itemData.type || 'watching');
@@ -265,6 +265,7 @@ export default function ItemDetails({ itemId, onBack }) {
       await axios.put(`/api/items/${itemId}`, {
         notifyAbove: notifyAbove ? parseFloat(notifyAbove) : null,
         notifyBelow: notifyBelow ? parseFloat(notifyBelow) : null,
+        targetPrice: notifyBelow ? parseFloat(notifyBelow) : null,
         isAutoBuy,
         notify,
         type,
