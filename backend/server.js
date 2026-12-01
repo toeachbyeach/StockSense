@@ -910,11 +910,27 @@ app.post('/api/routine/purchased', authenticateToken, (req, res) => {
   const { groupId } = req.body;
   if (!groupId) return res.status(400).json({ error: 'groupId is required' });
 
-  db.run(`UPDATE product_groups SET lastPurchased = CURRENT_TIMESTAMP WHERE id = ?`, [groupId], function (err) {
-    if (err) return res.status(500).json({ error: err.message });
-    // Also mark active synced item complete if present
-    db.run(`UPDATE synced_list_items SET status = 'completed', updatedAt = CURRENT_TIMESTAMP WHERE group_id = ? AND status = 'active'`, [groupId]);
-    res.json({ success: true, message: 'Item marked as purchased today; next due date reset.' });
+  db.get('SELECT id, name, currentPrice FROM product_groups WHERE id = ?', [groupId], (errG, group) => {
+    db.run(`UPDATE product_groups SET lastPurchased = CURRENT_TIMESTAMP WHERE id = ?`, [groupId], function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      // Also mark active synced item complete if present
+      db.run(`UPDATE synced_list_items SET status = 'completed', updatedAt = CURRENT_TIMESTAMP WHERE group_id = ? AND status = 'active'`, [groupId]);
+
+      // Record in purchase_history and update list_mappings
+      if (group) {
+        db.run(
+          `INSERT INTO purchase_history (group_id, product_name, price, quantity, raw_text, source, purchased_at)
+           VALUES (?, ?, ?, 1, ?, 'routine', CURRENT_TIMESTAMP)`,
+          [groupId, group.name, group.currentPrice || null, group.name]
+        );
+        db.run(
+          `UPDATE list_mappings SET purchase_count = purchase_count + 1, last_purchased_at = CURRENT_TIMESTAMP WHERE group_id = ?`,
+          [groupId]
+        );
+      }
+
+      res.json({ success: true, message: 'Item marked as purchased today; next due date reset.' });
+    });
   });
 });
 
@@ -961,7 +977,7 @@ app.get('/api/backup/download', authenticateToken, (req, res) => {
   if (format === 'json') {
     // Export all tables to JSON
     const dump = { timestamp: new Date().toISOString(), tables: {} };
-    const tables = ['settings', 'product_groups', 'items', 'price_history', 'list_integrations', 'list_mappings', 'synced_list_items'];
+    const tables = ['settings', 'product_groups', 'items', 'price_history', 'list_integrations', 'list_mappings', 'synced_list_items', 'purchase_history'];
     let remaining = tables.length;
 
     tables.forEach(tbl => {

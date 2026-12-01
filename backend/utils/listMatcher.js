@@ -4,8 +4,40 @@
  */
 
 /**
+ * Stems grocery terms and maps common Australian grocery synonyms.
+ */
+function stemWord(word) {
+  if (!word) return '';
+  let w = word.toLowerCase();
+  // Grocery synonyms
+  if (w === 'veggies' || w === 'veg' || w === 'veges' || w === 'vegetable' || w === 'vegetables') return 'veget';
+  if (w === 'chook' || w === 'chicken' || w === 'chickens') return 'chicken';
+  if (w === 'snags' || w === 'sausages' || w === 'sausage') return 'sausag';
+  if (w === 'potatoes' || w === 'potato' || w === 'spuds') return 'potato';
+  if (w === 'tomatoes' || w === 'tomato') return 'tomato';
+  if (w === 'onions' || w === 'onion') return 'onion';
+  if (w === 'apples' || w === 'apple') return 'appl';
+  if (w === 'bananas' || w === 'banana') return 'banana';
+  if (w === 'strawberries' || w === 'strawberry') return 'strawberr';
+  if (w === 'blueberries' || w === 'blueberry') return 'blueberr';
+  if (w === 'berries' || w === 'berry') return 'berr';
+  if (w === 'nappies' || w === 'nappy' || w === 'diapers' || w === 'diaper') return 'nappi';
+  if (w === 'mince' || w === 'minced') return 'minc';
+  if (w === 'bread' || w === 'loaves' || w === 'loaf') return 'bread';
+  if (w === 'milk' || w === 'milks') return 'milk';
+  if (w === 'egg' || w === 'eggs') return 'egg';
+  // Common suffixes
+  if (w.endsWith('ies') && w.length > 4) return w.slice(0, -3) + 'y';
+  if (w.endsWith('es') && w.length > 4) return w.slice(0, -2);
+  if (w.endsWith('s') && !w.endsWith('ss') && w.length > 3) return w.slice(0, -1);
+  if (w.endsWith('ing') && w.length > 5) return w.slice(0, -3);
+  if (w.endsWith('ed') && w.length > 4) return w.slice(0, -2);
+  return w;
+}
+
+/**
  * Normalizes raw input text from external lists/voice assistants.
- * Extracts quantity and cleans common grocery filler words.
+ * Extracts quantity and cleans conversational prefixes/suffixes and grocery filler words.
  */
 function normalizeText(rawText) {
   if (!rawText || typeof rawText !== 'string') {
@@ -14,9 +46,17 @@ function normalizeText(rawText) {
 
   let text = rawText.trim().toLowerCase();
 
-  // Strip conversational voice command prefixes
-  text = text.replace(/^(please\s+|can\s+you\s+add\s+|add\s+|buy\s+|get\s+|need\s+)/i, '');
-  text = text.replace(/\s+(to\s+(my\s+)?(shopping\s+)?list|to\s+cart)$/i, '');
+  // Strip conversational voice command prefixes (loop to catch "please add", "can you add", etc.)
+  let prev;
+  do {
+    prev = text;
+    text = text.replace(/^(please\s+|can\s+you\s+(please\s+)?|could\s+you\s+|add\s+|buy\s+|get\s+|need\s+|put\s+)+/i, '').trim();
+  } while (text !== prev);
+
+  do {
+    prev = text;
+    text = text.replace(/\s+(to\s+(my\s+|the\s+)?(shopping\s+|grocery\s+)?list|to\s+(the\s+)?cart|on\s+(my\s+|the\s+)?list)$/i, '').trim();
+  } while (text !== prev);
 
   let quantity = 1;
 
@@ -55,16 +95,17 @@ function normalizeText(rawText) {
 }
 
 /**
- * Tokenize a string into alphanumeric words, ignoring common stop words.
+ * Tokenize a string into alphanumeric words, ignoring stop words and applying stemming.
  */
 function tokenize(str) {
   if (!str) return [];
-  const stopWords = new Set(['and', 'or', 'with', 'for', 'in', 'on', 'at', 'to', 'from', 'a', 'an', 'the']);
+  const stopWords = new Set(['and', 'or', 'with', 'for', 'in', 'on', 'at', 'to', 'from', 'a', 'an', 'the', 'of']);
   return str
     .toLowerCase()
     .replace(/[^\w\s]/g, ' ')
     .split(/\s+/)
-    .filter(w => w.length > 1 && !stopWords.has(w));
+    .filter(w => w.length > 1 && !stopWords.has(w))
+    .map(stemWord);
 }
 
 /**
@@ -72,19 +113,24 @@ function tokenize(str) {
  */
 function computeSimilarity(query, target) {
   if (!query || !target) return 0;
-  const qLower = query.toLowerCase();
-  const tLower = target.toLowerCase();
+  const qLower = query.toLowerCase().trim();
+  const tLower = target.toLowerCase().trim();
 
   // Exact match
   if (qLower === tLower) return 1.0;
   // Substring inclusion
-  if (tLower.includes(qLower)) return 0.9;
-  if (qLower.includes(tLower)) return 0.85;
+  if (tLower.includes(qLower)) return 0.92;
+  if (qLower.includes(tLower)) return 0.88;
 
   const qTokens = tokenize(qLower);
   const tTokens = tokenize(tLower);
 
   if (qTokens.length === 0 || tTokens.length === 0) return 0;
+
+  // Exact token match (e.g. ['frozen', 'veget'] === ['frozen', 'veget'])
+  if (qTokens.length === tTokens.length && qTokens.every((t, i) => t === tTokens[i])) {
+    return 1.0;
+  }
 
   const targetSet = new Set(tTokens);
   let matches = 0;
@@ -102,7 +148,7 @@ function computeSimilarity(query, target) {
   // Jaccard-like score with query bias
   const recall = matches / qTokens.length;
   const precision = matches / tTokens.length;
-  return (recall * 0.7) + (precision * 0.3);
+  return (recall * 0.75) + (precision * 0.25);
 }
 
 function getRetailerName(url) {
@@ -270,9 +316,136 @@ function findCandidates(rawText, db) {
   });
 }
 
+/**
+ * Finds the single best auto-match product group for an incoming voice or shopping list item.
+ * Evaluates:
+ * 1. Saved explicit mappings (list_mappings) - exact
+ * 2. Saved mappings (list_mappings) - fuzzy/stemmed similarity
+ * 3. Purchase history (purchase_history)
+ * 4. Routine & previously purchased products in StockSense
+ * 5. High-confidence catalog matches
+ */
+async function findBestMatch(rawText, db) {
+  const { normalizedText, quantity } = normalizeText(rawText);
+  if (!normalizedText) return null;
+
+  // 1. Exact list_mappings check
+  const exactMapping = await new Promise((res) => {
+    db.get(
+      `SELECT lm.*, pg.name as groupName 
+       FROM list_mappings lm
+       JOIN product_groups pg ON lm.group_id = pg.id
+       WHERE lm.raw_text = ? OR lm.normalized_text = ?
+       ORDER BY lm.purchase_count DESC, lm.id DESC LIMIT 1`,
+      [rawText.trim().toLowerCase(), normalizedText],
+      (err, row) => res(row || null)
+    );
+  });
+  if (exactMapping) {
+    return {
+      groupId: exactMapping.group_id,
+      groupName: exactMapping.groupName,
+      quantity: exactMapping.quantity || quantity,
+      confidence: 1.0,
+      matchReason: 'Saved item mapping'
+    };
+  }
+
+  // 2. Fuzzy / stemmed check against list_mappings
+  const allMappings = await new Promise((res) => {
+    db.all(
+      `SELECT lm.*, pg.name as groupName, pg.lastPurchased, pg.isRoutine
+       FROM list_mappings lm
+       JOIN product_groups pg ON lm.group_id = pg.id`,
+      [],
+      (err, rows) => res(rows || [])
+    );
+  });
+
+  let bestMapping = null;
+  let bestMapScore = 0;
+  for (const m of allMappings) {
+    const s1 = computeSimilarity(normalizedText, m.normalized_text);
+    const s2 = computeSimilarity(normalizedText, m.raw_text);
+    const score = Math.max(s1, s2);
+    if (score > bestMapScore) {
+      bestMapScore = score;
+      bestMapping = m;
+    }
+  }
+
+  if (bestMapping && bestMapScore >= 0.72) {
+    return {
+      groupId: bestMapping.group_id,
+      groupName: bestMapping.groupName,
+      quantity: bestMapping.quantity || quantity,
+      confidence: bestMapScore,
+      matchReason: 'Previous item mapping'
+    };
+  }
+
+  // 3. Check purchase history
+  const pastPurchases = await new Promise((res) => {
+    db.all(
+      `SELECT ph.group_id, ph.product_name, ph.raw_text, pg.name as groupName
+       FROM purchase_history ph
+       JOIN product_groups pg ON ph.group_id = pg.id
+       ORDER BY ph.purchased_at DESC LIMIT 60`,
+      [],
+      (err, rows) => res(rows || [])
+    );
+  });
+
+  let bestPurchase = null;
+  let bestPurchaseScore = 0;
+  for (const p of pastPurchases) {
+    const s1 = p.raw_text ? computeSimilarity(normalizedText, p.raw_text) : 0;
+    const s2 = computeSimilarity(normalizedText, p.product_name || p.groupName);
+    const score = Math.max(s1, s2);
+    if (score > bestPurchaseScore) {
+      bestPurchaseScore = score;
+      bestPurchase = p;
+    }
+  }
+
+  if (bestPurchase && bestPurchaseScore >= 0.72) {
+    return {
+      groupId: bestPurchase.group_id,
+      groupName: bestPurchase.groupName,
+      quantity,
+      confidence: bestPurchaseScore,
+      matchReason: 'Previous purchase memory'
+    };
+  }
+
+  // 4. Catalog scoring (prioritizing previously purchased & routine products)
+  const candidateResult = await findCandidates(rawText, db);
+  if (candidateResult.candidates && candidateResult.candidates.length > 0) {
+    const top = candidateResult.candidates[0];
+    const groupDetails = await new Promise((res) => {
+      db.get('SELECT isRoutine, lastPurchased FROM product_groups WHERE id = ?', [top.id], (e, r) => res(r || {}));
+    });
+
+    const isFrequent = groupDetails.isRoutine || groupDetails.lastPurchased;
+    if ((isFrequent && top.score >= 0.65) || top.score >= 0.82) {
+      return {
+        groupId: top.id,
+        groupName: top.name,
+        quantity,
+        confidence: top.score,
+        matchReason: isFrequent ? 'Routinely purchased product' : 'Catalog match'
+      };
+    }
+  }
+
+  return null;
+}
+
 module.exports = {
   normalizeText,
   tokenize,
+  stemWord,
   computeSimilarity,
-  findCandidates
+  findCandidates,
+  findBestMatch
 };

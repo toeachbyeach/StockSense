@@ -219,7 +219,7 @@ function App() {
                 letterSpacing: '0.03em',
                 lineHeight: 1
               }}>
-                v1.1.2
+                v1.1.3
               </span>
             </h1>
             {uptime !== null && <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 500 }}>{formatUptime(uptime)}</span>}

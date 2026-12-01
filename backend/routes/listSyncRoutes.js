@@ -5,7 +5,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db');
 const { createListClient } = require('../utils/listSync');
-const { findCandidates, normalizeText } = require('../utils/listMatcher');
+const { findCandidates, normalizeText, findBestMatch } = require('../utils/listMatcher');
 const {
   maskConfig,
   syncIntegration,
@@ -249,6 +249,8 @@ module.exports = function (authenticateToken) {
          sli.external_id,
          sli.external_service,
          sli.external_completed,
+         sli.auto_matched,
+         sli.match_reason,
          sli.group_id as groupId,
          li.name as integrationName,
          pg.name as groupName,
@@ -268,6 +270,40 @@ module.exports = function (authenticateToken) {
         for (const it of items) {
           if (!it.groupId) {
             try {
+              // Attempt smart auto-match using purchase memory & mappings first
+              const bestMatch = await findBestMatch(it.raw_text, db);
+              if (bestMatch && bestMatch.groupId) {
+                // Auto-match and update in DB
+                await new Promise((resUp) => {
+                  db.run(
+                    `UPDATE synced_list_items 
+                     SET group_id = ?, quantity = ?, status = 'active', auto_matched = 1, match_reason = ?, updatedAt = CURRENT_TIMESTAMP 
+                     WHERE id = ?`,
+                    [bestMatch.groupId, it.quantity || bestMatch.quantity || 1, bestMatch.matchReason, it.syncedItemId],
+                    () => resUp()
+                  );
+                });
+                await confirmMatch(it.raw_text, bestMatch.groupId, it.quantity || bestMatch.quantity || 1).catch(() => {});
+
+                // Fetch group price details
+                const gDetails = await new Promise((resG) => {
+                  db.get('SELECT name, currentPrice, unitPriceDisplay, isOnSale FROM product_groups WHERE id = ?', [bestMatch.groupId], (e, r) => resG(r || {}));
+                });
+
+                enriched.push({
+                  ...it,
+                  groupId: bestMatch.groupId,
+                  groupName: gDetails.name || bestMatch.groupName,
+                  lowestPrice: gDetails.currentPrice || null,
+                  unitPriceDisplay: gDetails.unitPriceDisplay || null,
+                  isOnSale: gDetails.isOnSale || 0,
+                  status: 'active',
+                  auto_matched: 1,
+                  match_reason: bestMatch.matchReason
+                });
+                continue;
+              }
+
               const matchData = await findCandidates(it.raw_text, db);
               enriched.push({
                 ...it,
@@ -304,6 +340,14 @@ module.exports = function (authenticateToken) {
         );
       });
 
+      const { normalizedText, quantity: normQty } = normalizeText(text);
+      const bestMatch = await findBestMatch(text.trim(), db);
+      const groupId = bestMatch ? bestMatch.groupId : null;
+      const finalQuantity = bestMatch ? (bestMatch.quantity || quantity) : (quantity || normQty || 1);
+      const status = groupId ? 'active' : 'pending_match';
+      const autoMatched = Boolean(bestMatch);
+      const matchReason = bestMatch ? bestMatch.matchReason : null;
+
       if (integration) {
         let config = {};
         try { config = JSON.parse(integration.config); } catch (e) {}
@@ -315,22 +359,26 @@ module.exports = function (authenticateToken) {
         await syncIntegration(integration.id);
       } else {
         // Direct local addition
-        const { normalizedText, quantity: normQty } = normalizeText(text);
-        const mapping = await new Promise((resolve) => {
-          db.get('SELECT * FROM list_mappings WHERE raw_text = ? OR normalized_text = ?', [text.trim().toLowerCase(), normalizedText], (err, row) => resolve(row || null));
-        });
-        const groupId = mapping ? mapping.group_id : null;
         await new Promise((resolve, reject) => {
           db.run(
-            `INSERT INTO synced_list_items (integration_id, external_id, external_service, raw_text, quantity, group_id, status)
-             VALUES (NULL, ?, 'manual', ?, ?, ?, ?)`,
-            [`manual_${Date.now()}`, text.trim(), quantity || normQty || 1, groupId, groupId ? 'active' : 'pending_match'],
+            `INSERT INTO synced_list_items (integration_id, external_id, external_service, raw_text, quantity, group_id, status, auto_matched, match_reason)
+             VALUES (NULL, ?, 'manual', ?, ?, ?, ?, ?, ?)`,
+            [`manual_${Date.now()}`, text.trim(), finalQuantity, groupId, status, autoMatched ? 1 : 0, matchReason],
             (err) => err ? reject(err) : resolve()
           );
         });
+        if (groupId) {
+          await confirmMatch(text.trim(), groupId, finalQuantity).catch(() => {});
+        }
       }
 
-      res.json({ success: true, message: `Added "${text}" to shopping list` });
+      res.json({
+        success: true,
+        message: `Added "${text}" to shopping list`,
+        autoMatched,
+        matchReason,
+        groupId
+      });
     } catch (err) {
       log(`[ListSync] Error adding item: ${err.message}`, 'ERROR');
       res.status(500).json({ error: err.message });
@@ -363,27 +411,20 @@ module.exports = function (authenticateToken) {
 
     try {
       const { normalizedText, quantity } = normalizeText(itemText);
-      const finalQty = qty || quantity || 1;
-
-      // Check if an explicit mapping exists
-      const mapping = await new Promise((resolve) => {
-        db.get(
-          `SELECT * FROM list_mappings WHERE raw_text = ? OR normalized_text = ?`,
-          [itemText.trim().toLowerCase(), normalizedText],
-          (err, row) => resolve(row || null)
-        );
-      });
-
-      const groupId = mapping ? mapping.group_id : null;
+      const bestMatch = await findBestMatch(itemText, db);
+      const groupId = bestMatch ? bestMatch.groupId : null;
+      const finalQty = qty || (bestMatch ? bestMatch.quantity : null) || quantity || 1;
       const status = groupId ? 'active' : 'pending_match';
+      const autoMatched = Boolean(bestMatch);
+      const matchReason = bestMatch ? bestMatch.matchReason : null;
 
       // Insert into synced_list_items
       const insertedId = await new Promise((resolve, reject) => {
         db.run(
           `INSERT INTO synced_list_items 
-             (integration_id, external_id, external_service, raw_text, quantity, group_id, status)
-           VALUES (NULL, ?, 'webhook', ?, ?, ?, ?)`,
-          [`webhook_${Date.now()}`, itemText.trim(), finalQty, groupId, status],
+             (integration_id, external_id, external_service, raw_text, quantity, group_id, status, auto_matched, match_reason)
+           VALUES (NULL, ?, 'webhook', ?, ?, ?, ?, ?, ?)`,
+          [`webhook_${Date.now()}`, itemText.trim(), finalQty, groupId, status, autoMatched ? 1 : 0, matchReason],
           function (err) {
             if (err) reject(err);
             else resolve(this.lastID);
@@ -391,18 +432,63 @@ module.exports = function (authenticateToken) {
         );
       });
 
-      log(`[Webhook] Received item: "${itemText}" -> status: ${status}, groupId: ${groupId}`);
+      if (groupId) {
+        await confirmMatch(itemText.trim(), groupId, finalQty).catch(() => {});
+      }
+
+      log(`[Webhook] Received item: "${itemText}" -> status: ${status}, groupId: ${groupId}${autoMatched ? ` (Auto-matched: ${matchReason})` : ''}`);
       res.json({
         success: true,
         id: insertedId,
         rawText: itemText,
         status,
         groupId,
-        isMatched: !!groupId
+        isMatched: !!groupId,
+        autoMatched,
+        matchReason
       });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
+  });
+
+  // GET all learned list mappings
+  router.get('/api/list-mappings', authenticateToken, (req, res) => {
+    db.all(
+      `SELECT lm.*, pg.name as groupName, pg.currentPrice, pg.lowestPrice, pg.isOnSale, pg.lastPurchased
+       FROM list_mappings lm
+       JOIN product_groups pg ON lm.group_id = pg.id
+       ORDER BY lm.purchase_count DESC, lm.last_matched_at DESC`,
+      [],
+      (err, rows) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json(rows || []);
+      }
+    );
+  });
+
+  // DELETE a learned mapping
+  router.delete('/api/list-mappings/:id', authenticateToken, (req, res) => {
+    const id = Number(req.params.id);
+    db.run('DELETE FROM list_mappings WHERE id = ?', [id], function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json({ success: true, deleted: this.changes > 0 });
+    });
+  });
+
+  // GET purchase history
+  router.get('/api/purchase-history', authenticateToken, (req, res) => {
+    db.all(
+      `SELECT ph.*, pg.name as groupName 
+       FROM purchase_history ph
+       LEFT JOIN product_groups pg ON ph.group_id = pg.id
+       ORDER BY ph.purchased_at DESC LIMIT 100`,
+      [],
+      (err, rows) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json(rows || []);
+      }
+    );
   });
 
   return router;

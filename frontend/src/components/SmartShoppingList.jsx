@@ -49,6 +49,7 @@ export default function SmartShoppingList({ onNavigateToItem, onNavigateTab }) {
   const [allGroups, setAllGroups] = useState([]);
   const [manualMatchSelections, setManualMatchSelections] = useState({});
   const [confirmingId, setConfirmingId] = useState(null);
+  const [editingMatchId, setEditingMatchId] = useState(null);
   const [syncToast, setSyncToast] = useState('');
   const [affiliateSettings, setAffiliateSettings] = useState(() => {
     try {
@@ -185,6 +186,7 @@ export default function SmartShoppingList({ onNavigateToItem, onNavigateTab }) {
       });
       setSyncToast(`Matched "${rawText}"! Saved permanently and added to shopping list.`);
       setTimeout(() => setSyncToast(''), 4000);
+      setEditingMatchId(null);
       await fetchSyncedItems();
       await fetchBasket();
     } catch (err) {
@@ -207,15 +209,26 @@ export default function SmartShoppingList({ onNavigateToItem, onNavigateTab }) {
     const nextChecked = !checkedItems[groupId];
     setCheckedItems(prev => ({ ...prev, [groupId]: nextChecked }));
 
-    // Two-way sync: if checking off an item that originated from external list, complete it remotely
-    if (nextChecked && item?.syncedItems && item.syncedItems.length > 0) {
-      for (const sli of item.syncedItems) {
+    if (nextChecked) {
+      // If checking off an item that originated from external list, complete it remotely and log purchase
+      if (item?.syncedItems && item.syncedItems.length > 0) {
+        for (const sli of item.syncedItems) {
+          try {
+            await axios.post('/api/list-sync/complete', { syncedItemId: sli.syncedItemId });
+            setSyncToast(`Marked "${sli.raw_text}" completed & remembered purchase!`);
+            setTimeout(() => setSyncToast(''), 3500);
+          } catch (e) {
+            console.warn('Failed two-way completion sync:', e);
+          }
+        }
+      } else {
+        // Routine item or direct basket item: record as purchased today so lastPurchased updates & purchase history logs
         try {
-          await axios.post('/api/list-sync/complete', { syncedItemId: sli.syncedItemId });
-          setSyncToast(`Marked "${sli.raw_text}" completed in ${sli.integrationName || 'external list'}!`);
+          await axios.post('/api/routine/purchased', { groupId });
+          setSyncToast(`Marked "${item.groupName}" purchased today!`);
           setTimeout(() => setSyncToast(''), 3500);
         } catch (e) {
-          console.warn('Failed two-way completion sync:', e);
+          console.warn('Failed to record purchase:', e);
         }
       }
     }
@@ -558,12 +571,16 @@ export default function SmartShoppingList({ onNavigateToItem, onNavigateTab }) {
                                 fontSize: '0.72rem',
                                 padding: '2px 8px',
                                 borderRadius: 10,
-                                background: 'rgba(34, 197, 94, 0.15)',
-                                color: 'var(--success)',
-                                border: '1px solid rgba(34, 197, 94, 0.35)',
-                                fontWeight: 600
-                              }}>
-                                ✓ Matched: {item.groupName}
+                                background: item.auto_matched ? 'rgba(56, 189, 248, 0.15)' : 'rgba(34, 197, 94, 0.15)',
+                                color: item.auto_matched ? '#38bdf8' : 'var(--success)',
+                                border: item.auto_matched ? '1px solid rgba(56, 189, 248, 0.35)' : '1px solid rgba(34, 197, 94, 0.35)',
+                                fontWeight: 600,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4
+                              }} title={item.match_reason || 'Matched'}>
+                                {item.auto_matched ? '⚡ Auto-Matched' : '✓ Matched'}: {item.groupName}
+                                {item.match_reason && <span style={{ opacity: 0.8, fontSize: '0.68rem', fontWeight: 400 }}>({item.match_reason})</span>}
                               </span>
                             ) : (
                               <span style={{
@@ -588,6 +605,17 @@ export default function SmartShoppingList({ onNavigateToItem, onNavigateTab }) {
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        {isMatched && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingMatchId(editingMatchId === item.syncedItemId ? null : item.syncedItemId)}
+                            className="tab-btn"
+                            style={{ fontSize: '0.75rem', padding: '5px 8px', border: '1px solid var(--border)', color: 'var(--text-muted)' }}
+                            title="Remap to a different product"
+                          >
+                            {editingMatchId === item.syncedItemId ? 'Cancel' : 'Change Match'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleToggleSyncedItem(item.syncedItemId, item.raw_text)}
@@ -609,8 +637,8 @@ export default function SmartShoppingList({ onNavigateToItem, onNavigateTab }) {
                       </div>
                     </div>
 
-                    {/* Unmatched Confirmation Chips (Option A) */}
-                    {!isMatched && (
+                    {/* Unmatched or Remap Confirmation Chips */}
+                    {(!isMatched || editingMatchId === item.syncedItemId) && (
                       <div style={{
                         marginTop: 6,
                         padding: '10px 12px',

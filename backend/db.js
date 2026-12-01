@@ -234,6 +234,29 @@ function initDB() {
     db.run(`ALTER TABLE items ADD COLUMN lastAlertedPrice REAL`, (err) => { /* Ignore if exists */ });
     db.run(`ALTER TABLE items ADD COLUMN lastAlertedAt DATETIME`, (err) => { /* Ignore if exists */ });
     db.run(`ALTER TABLE items ADD COLUMN lastAlertedType TEXT`, (err) => { /* Ignore if exists */ });
+    db.run(`ALTER TABLE list_mappings ADD COLUMN purchase_count INTEGER DEFAULT 0`, (err) => { /* Ignore if exists */ });
+    db.run(`ALTER TABLE list_mappings ADD COLUMN last_matched_at DATETIME DEFAULT CURRENT_TIMESTAMP`, (err) => { /* Ignore if exists */ });
+    db.run(`ALTER TABLE list_mappings ADD COLUMN last_purchased_at DATETIME`, (err) => { /* Ignore if exists */ });
+    db.run(`ALTER TABLE synced_list_items ADD COLUMN auto_matched BOOLEAN DEFAULT 0`, (err) => { /* Ignore if exists */ });
+    db.run(`ALTER TABLE synced_list_items ADD COLUMN match_reason TEXT`, (err) => { /* Ignore if exists */ });
+
+    // Purchase History table: stores completed purchases to power purchase memory & instant re-matching
+    db.run(`
+      CREATE TABLE IF NOT EXISTS purchase_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        group_id INTEGER,
+        item_id INTEGER,
+        product_name TEXT NOT NULL,
+        retailer TEXT,
+        price REAL,
+        quantity INTEGER DEFAULT 1,
+        raw_text TEXT,
+        source TEXT DEFAULT 'shopping_list',
+        purchased_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (group_id) REFERENCES product_groups(id) ON DELETE SET NULL,
+        FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE SET NULL
+      )
+    `);
 
     // Pending bookmarklet items queue table
     db.run(`

@@ -5,7 +5,7 @@
  */
 const db = require('../db');
 const { createListClient } = require('./listSync');
-const { normalizeText, findCandidates } = require('./listMatcher');
+const { normalizeText, findCandidates, findBestMatch } = require('./listMatcher');
 const log = require('../logger');
 
 /**
@@ -63,35 +63,38 @@ async function syncIntegration(integrationId) {
 
           const { normalizedText, quantity } = normalizeText(rawSummary);
 
-          // Check if an explicit mapping exists
-          const mapping = await new Promise((res) => {
-            db.get(
-              `SELECT * FROM list_mappings WHERE raw_text = ? OR normalized_text = ?`,
-              [rawSummary.toLowerCase(), normalizedText],
-              (err, row) => res(row || null)
-            );
-          });
+          // Find the best match using purchase memory, previous mappings, and high-confidence matching
+          const bestMatch = await findBestMatch(rawSummary, db);
 
-          const groupId = mapping ? mapping.group_id : null;
-          const finalQuantity = mapping ? (mapping.quantity || quantity) : quantity;
+          const groupId = bestMatch ? bestMatch.groupId : null;
+          const finalQuantity = bestMatch ? (bestMatch.quantity || quantity) : quantity;
           const status = groupId ? 'active' : 'pending_match';
+          const autoMatched = Boolean(bestMatch);
+          const matchReason = bestMatch ? bestMatch.matchReason : null;
 
-          if (groupId) mappedCount++;
-          else newCount++;
+          if (groupId) {
+            mappedCount++;
+            // Automatically persist to list_mappings so future matches are instant
+            await confirmMatch(rawSummary, groupId, finalQuantity).catch(() => {});
+          } else {
+            newCount++;
+          }
 
           // Upsert into synced_list_items
           await new Promise((res) => {
             db.run(
               `INSERT INTO synced_list_items 
-                 (integration_id, external_id, external_service, raw_text, quantity, group_id, status, external_completed, updatedAt)
-               VALUES (?, ?, ?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP)
+                 (integration_id, external_id, external_service, raw_text, quantity, group_id, status, external_completed, auto_matched, match_reason, updatedAt)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, CURRENT_TIMESTAMP)
                ON CONFLICT(integration_id, external_id) DO UPDATE SET
                  raw_text = excluded.raw_text,
                  quantity = excluded.quantity,
                  group_id = COALESCE(excluded.group_id, synced_list_items.group_id),
-                 status = CASE WHEN synced_list_items.status = 'completed' THEN 'completed' ELSE excluded.status END,
+                 status = excluded.status,
+                 auto_matched = excluded.auto_matched,
+                 match_reason = excluded.match_reason,
                  updatedAt = CURRENT_TIMESTAMP`,
-              [integration.id, item.externalId, integration.service, rawSummary, finalQuantity, groupId, status],
+              [integration.id, item.externalId, integration.service, rawSummary, finalQuantity, groupId, status, autoMatched ? 1 : 0, matchReason],
               (err) => {
                 if (err) log(`[ListSync] Error upserting synced item ${rawSummary}: ${err.message}`, 'ERROR');
                 res();
@@ -154,9 +157,10 @@ async function syncAllEnabledIntegrations() {
 async function completeSyncedItem(syncedItemId) {
   return new Promise((resolve, reject) => {
     db.get(
-      `SELECT sli.*, li.service, li.config, li.name as integrationName
+      `SELECT sli.*, li.service, li.config, li.name as integrationName, pg.name as groupName, pg.currentPrice as groupPrice
        FROM synced_list_items sli
        LEFT JOIN list_integrations li ON sli.integration_id = li.id
+       LEFT JOIN product_groups pg ON sli.group_id = pg.id
        WHERE sli.id = ?`,
       [syncedItemId],
       async (err, item) => {
@@ -187,6 +191,24 @@ async function completeSyncedItem(syncedItemId) {
           [externalSuccess ? 1 : 0, syncedItemId],
           (updateErr) => {
             if (updateErr) return reject(updateErr);
+
+            // Record purchase history and update lastPurchased if group_id exists
+            if (item.group_id) {
+              db.run(`UPDATE product_groups SET lastPurchased = CURRENT_TIMESTAMP WHERE id = ?`, [item.group_id]);
+
+              db.run(
+                `INSERT INTO purchase_history (group_id, product_name, price, quantity, raw_text, source, purchased_at)
+                 VALUES (?, ?, ?, ?, ?, 'shopping_list', CURRENT_TIMESTAMP)`,
+                [item.group_id, item.groupName || item.raw_text, item.groupPrice || null, item.quantity || 1, item.raw_text]
+              );
+
+              db.run(
+                `UPDATE list_mappings SET purchase_count = purchase_count + 1, last_purchased_at = CURRENT_TIMESTAMP 
+                 WHERE group_id = ? OR raw_text = ?`,
+                [item.group_id, (item.raw_text || '').toLowerCase()]
+              );
+            }
+
             resolve({
               success: true,
               externalCompleted: externalSuccess,
@@ -209,12 +231,13 @@ async function confirmMatch(rawText, groupId, quantity = 1, syncedItemId = null)
   return new Promise((resolve, reject) => {
     // 1. Insert or update mapping
     db.run(
-      `INSERT INTO list_mappings (raw_text, normalized_text, group_id, quantity)
-       VALUES (?, ?, ?, ?)
+      `INSERT INTO list_mappings (raw_text, normalized_text, group_id, quantity, last_matched_at)
+       VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
        ON CONFLICT(raw_text) DO UPDATE SET
          group_id = excluded.group_id,
          quantity = excluded.quantity,
-         normalized_text = excluded.normalized_text`,
+         normalized_text = excluded.normalized_text,
+         last_matched_at = CURRENT_TIMESTAMP`,
       [rawText.trim().toLowerCase(), normalizedText, groupId, finalQty],
       function (err) {
         if (err) return reject(err);
@@ -222,7 +245,7 @@ async function confirmMatch(rawText, groupId, quantity = 1, syncedItemId = null)
         // 2. Update any pending synced items that match this raw text
         db.run(
           `UPDATE synced_list_items
-           SET group_id = ?, quantity = ?, status = 'active', updatedAt = CURRENT_TIMESTAMP
+           SET group_id = ?, quantity = ?, status = 'active', auto_matched = 0, match_reason = 'User confirmed match', updatedAt = CURRENT_TIMESTAMP
            WHERE status = 'pending_match' 
              AND (raw_text = ? OR id = ?)`,
           [groupId, finalQty, rawText, syncedItemId],
