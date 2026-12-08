@@ -52,6 +52,62 @@ function getRetailerDisplayName(retailerKey) {
 }
 
 /**
+ * Configures a Puppeteer page with a realistic User-Agent matching the bundled Chromium
+ * version and Australian locale headers to avoid bot-detection / 403 blocks.
+ */
+async function configurePage(page, browser) {
+  try {
+    const rawUa = await browser.userAgent();
+    const cleanUa = rawUa
+      .replace(/HeadlessChrome\//i, 'Chrome/')
+      .replace(/Headless/i, '');
+    await page.setUserAgent(cleanUa);
+  } catch (e) {
+    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
+  }
+  await page.setExtraHTTPHeaders({
+    'Accept-Language': 'en-AU,en-US;q=0.9,en;q=0.8'
+  });
+  await page.setViewport({ width: 1440, height: 900 });
+}
+
+/**
+ * Navigates to a URL with automatic retry and homepage cookie warm-up on HTTP 403/429.
+ */
+async function navigateWithRetry(page, url, displayName, maxRetries = 2) {
+  let lastStatus = 0;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    lastStatus = resp ? resp.status() : 0;
+
+    if (lastStatus !== 403 && lastStatus !== 429) {
+      return lastStatus;
+    }
+
+    // Check if a Cloudflare/JS challenge auto-resolves after a brief wait
+    await new Promise(r => setTimeout(r, 3500));
+    const titleAfterWait = await page.title().catch(() => '');
+    const isChallenge = /just a moment|attention required|access denied|cloudflare|security check/i.test(titleAfterWait);
+    if (!isChallenge && titleAfterWait.length > 0) {
+      return 200;
+    }
+
+    if (attempt < maxRetries) {
+      log(`[${displayName}] Received HTTP ${lastStatus} on attempt ${attempt + 1}; warming up origin & retrying...`, 'WARN');
+      try {
+        const origin = new URL(url).origin;
+        await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => {});
+        await new Promise(r => setTimeout(r, 2500 + attempt * 1500));
+      } catch (e) {
+        await new Promise(r => setTimeout(r, 2500 + attempt * 1500));
+      }
+    }
+  }
+
+  throw new Error(`HTTP ${lastStatus} - Site blocked request or rate limited`);
+}
+
+/**
  * Scrapes a product page for supported Australian retail sites.
  */
 async function scrapeRetailer(url, targetPackQuantity = null) {
@@ -69,15 +125,9 @@ async function doScrapeRetailer(url, targetPackQuantity = null) {
 
     browser = await launchBrowser();
     const page = await browser.newPage();
-    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36');
-    await page.setViewport({ width: 1440, height: 900 });
+    await configurePage(page, browser);
 
-    const resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    const httpStatus = resp ? resp.status() : 0;
-
-    if (httpStatus === 403 || httpStatus === 429) {
-      throw new Error(`HTTP ${httpStatus} - Site blocked request or rate limited`);
-    }
+    await navigateWithRetry(page, url, displayName);
 
     // Wait for client-side hydration / rendering
     await new Promise(r => setTimeout(r, 3500));
@@ -461,8 +511,8 @@ async function doSearchRetailer(retailerKey, query) {
     log(`[${displayName} Search] Searching for: "${query}" at ${searchUrl}`);
     browser = await launchBrowser();
     const page = await browser.newPage();
-    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36');
-    await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 35000 });
+    await configurePage(page, browser);
+    await navigateWithRetry(page, searchUrl, `${displayName} Search`, 1);
     await new Promise(r => setTimeout(r, 3500));
 
     const results = await page.evaluate((retKey, queryStr) => {

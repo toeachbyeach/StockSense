@@ -219,41 +219,41 @@ function App() {
                 letterSpacing: '0.03em',
                 lineHeight: 1
               }}>
-                v1.1.3
+                v1.1.4
               </span>
             </h1>
             {uptime !== null && <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 500 }}>{formatUptime(uptime)}</span>}
           </div>
           <div className="nav-tabs">
-            <button 
+            <button
               className={`tab-btn ${(activeTab === 'tracker' || activeTab === 'details') ? 'active' : ''}`}
               onClick={goBackToTracker}
             >
               <Activity size={18} style={{ display: 'inline', marginRight: 8, verticalAlign: 'text-bottom' }} />
               Price Tracker
             </button>
-            <button 
+            <button
               className={`tab-btn ${activeTab === 'shopping-list' ? 'active' : ''}`}
               onClick={() => setActiveTab('shopping-list')}
             >
               <ShoppingBag size={18} style={{ display: 'inline', marginRight: 8, verticalAlign: 'text-bottom' }} />
               Shopping List
             </button>
-            <button 
+            <button
               className={`tab-btn ${activeTab === 'budget' ? 'active' : ''}`}
               onClick={() => setActiveTab('budget')}
             >
               <Wallet size={18} style={{ display: 'inline', marginRight: 8, verticalAlign: 'text-bottom' }} />
               Budgeting
             </button>
-            <button 
+            <button
               className={`tab-btn ${activeTab === 'logs' ? 'active' : ''}`}
               onClick={() => setActiveTab('logs')}
             >
               <Terminal size={18} style={{ display: 'inline', marginRight: 8, verticalAlign: 'text-bottom' }} />
               Logs
             </button>
-            <button 
+            <button
               className={`tab-btn ${activeTab === 'settings' ? 'active' : ''}`}
               onClick={() => setActiveTab('settings')}
             >
